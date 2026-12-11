@@ -134,32 +134,33 @@ function QuotaWindowTile(props: {
 
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2">
-      <div className="flex items-center justify-between gap-1.5 text-2xs">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className={cn("size-1.5 shrink-0 rounded-full", windowDotClass(window, index))}
-          />
-          <span className="truncate font-medium text-foreground/90">
-            {compactWindowLabel(window)}
-          </span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
-          <span className="inline-flex items-center gap-0.5 text-3xs text-muted-foreground">
-            {countdown ? (
-              <>
-                <ClockIcon aria-hidden="true" className="size-2.5 opacity-75" />
-                <span>{countdown}</span>
-              </>
-            ) : (
-              <span>
-                <T>Reset</T>
-              </span>
-            )}
-          </span>
-          <span className={cn("font-semibold", percentTextClass(left))}>{left}%</span>
+      {/* Row 1: full model / quota window name */}
+      <div className="flex min-w-0 items-center gap-1.5 text-2xs">
+        <span
+          aria-hidden="true"
+          className={cn("size-1.5 shrink-0 rounded-full", windowDotClass(window, index))}
+        />
+        <span className="min-w-0 flex-1 truncate font-semibold text-foreground">
+          {compactWindowLabel(window)}
         </span>
       </div>
+      {/* Row 2: reset countdown on the left, remaining percentage on the right */}
+      <div className="flex items-center justify-between gap-2 text-2xs tabular-nums">
+        <span className="inline-flex min-w-0 items-center gap-1 truncate text-3xs text-muted-foreground">
+          {countdown ? (
+            <>
+              <ClockIcon aria-hidden="true" className="size-2.5 shrink-0 opacity-75" />
+              <span className="truncate">{countdown}</span>
+            </>
+          ) : (
+            <span>
+              <T>Reset</T>
+            </span>
+          )}
+        </span>
+        <span className={cn("shrink-0 font-semibold", percentTextClass(left))}>{left}%</span>
+      </div>
+      {/* Row 3: progress bar */}
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
         <div
           className={cn("h-full rounded-full transition-[width] duration-200", barFillClass(left))}

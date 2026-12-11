@@ -93,6 +93,9 @@ if (process.argv.includes("--version")) {
   Electron.app.exit(0);
 }
 
+// Ad-hoc local macOS builds change CDHash on every rebuild and would prompt Keychain for "t3code Safe Storage".
+Electron.app.commandLine.appendSwitch("use-mock-keychain");
+
 const layerDesktopEnvironment = Layer.unwrap(
   Effect.gen(function* () {
     const metadata = yield* Effect.service(ElectronApp.ElectronApp).pipe(
