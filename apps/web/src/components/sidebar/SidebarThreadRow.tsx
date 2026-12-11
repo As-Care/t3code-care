@@ -1886,7 +1886,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 <span
                   className={cn(
-                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    "inline-flex items-center justify-end gap-1.5 tabular-nums text-secondary-label transition-opacity",
                     !isWoke && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
@@ -1953,6 +1953,26 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       />
                     </span>
                   )}
+                  {inFolder && !outline && providerEntry !== null ? (
+                    <SharedTooltipTrigger
+                      side="top"
+                      render={
+                        <span
+                          className={cn(
+                            "inline-flex shrink-0 items-center",
+                            LINE_BADGE_ROOM_CLASS_NAME,
+                          )}
+                        />
+                      }
+                      label={
+                        providerEntry.displayName
+                          ? `${providerEntry.displayName} · ${modelLabel}`
+                          : modelLabel
+                      }
+                    >
+                      {providerIcon}
+                    </SharedTooltipTrigger>
+                  ) : null}
                 </span>
                 {variantAction === "unsnooze" ? (
                   !props.snoozeSupported ? null : (
