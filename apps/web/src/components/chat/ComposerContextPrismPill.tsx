@@ -340,7 +340,23 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
             </span>
           </span>
         ) : null}
-        {primary5hRemaining !== null && cacheHitRate !== null ? (
+        {primary5hRemaining !== null && primaryWeeklyRemaining !== null ? (
+          <span aria-hidden="true" className="text-muted-foreground/45">
+            ·
+          </span>
+        ) : null}
+        {primaryWeeklyRemaining !== null ? (
+          <span className="inline-flex items-center gap-1">
+            <span className="text-muted-foreground">
+              <T>7d</T>
+            </span>
+            <span className={cn("font-semibold", quotaToneText(primaryWeeklyRemaining))}>
+              {primaryWeeklyRemaining}%
+            </span>
+          </span>
+        ) : null}
+        {(primary5hRemaining !== null || primaryWeeklyRemaining !== null) &&
+        cacheHitRate !== null ? (
           <span aria-hidden="true" className="text-muted-foreground/45">
             ·
           </span>
@@ -353,7 +369,10 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
             <span className="font-medium text-foreground/90">{cacheHitRate.toFixed(1)}%</span>
           </span>
         ) : null}
-        {(primary5hRemaining !== null || cacheHitRate !== null) && hasContextData ? (
+        {(primary5hRemaining !== null ||
+          primaryWeeklyRemaining !== null ||
+          cacheHitRate !== null) &&
+        hasContextData ? (
           <span aria-hidden="true" className="text-muted-foreground/45">
             ·
           </span>
