@@ -344,6 +344,9 @@ import {
   runtimeModeLimitsTarget,
   useProviderRuntimeModeLimits,
 } from "../../state/runtimeModeLimits";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { ComposerContextPrismPill } from "./ComposerContextPrismPill";
+import { ComposerExecutionModeMenu } from "./ComposerExecutionModeMenu";
 import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
@@ -610,6 +613,8 @@ export interface ChatComposerProps {
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   onExpandImage: (preview: ExpandedImagePreview) => void;
   onFileOpen: (attachment: ChatFileAttachment) => void;
+  contextWindow?: ContextWindowSnapshot | null;
+  activeSubagentCount?: number;
 }
 
 const LazyComposerAddProviderDialog = lazy(() =>
@@ -3175,7 +3180,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         handleRuntimeModeChange={handleRuntimeModeChange}
         composerControlsCollapsed={composerControlsCollapsed}
         effortDisplay={settings.effortDisplay}
-        permissionsShownInStrip={props.permissionsShownInStrip}
+        permissionsShownInStrip={props.permissionsShownInStrip || !showProviderUnavailable}
         composerControlsHidden={composerMenusClosed}
         restingHiddenBlockCount={restingHiddenBlockCount}
         iconOnlyBlockCount={iconOnlyBlockCount}
@@ -4894,7 +4899,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton ? <div className="me-1.5">{composerAttachButton}</div> : null}
+                {!showProviderUnavailable ? (
+                  <div className="me-2 shrink-0">
+                    <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
+                      <ComposerExecutionModeMenu
+                        runtimeMode={compatibleRuntimeMode}
+                        runtimeModeOptions={compatibleRuntimeModeOptions}
+                        disabled={providerCatalogPending || isSendBusy}
+                        onRuntimeModeChange={handleRuntimeModeChange}
+                      />
+                    </RuntimeModeLimitsTargetContext>
+                  </div>
+                ) : null}
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
@@ -4911,6 +4928,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
+                  {!showProviderUnavailable ? (
+                    <ComposerContextPrismPill
+                      environmentId={environmentId}
+                      selectedInstanceId={selectedInstanceId}
+                      selectedModel={selectedModel}
+                      providers={providerStatuses}
+                      contextWindow={props.contextWindow ?? null}
+                      activeSubagentCount={props.activeSubagentCount ?? 0}
+                    />
+                  ) : null}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}

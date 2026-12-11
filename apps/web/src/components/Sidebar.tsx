@@ -3996,6 +3996,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              onOpenSettings={openProjectSettings}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );

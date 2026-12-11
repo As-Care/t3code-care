@@ -4443,6 +4443,8 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.canMoveEditToStash
                                 }
                                 onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
+                                contextWindow={activeContextWindow}
+                                activeSubagentCount={pendingBackgroundTasks.length}
                               />
                             )}
                           </div>
