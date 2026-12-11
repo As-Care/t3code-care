@@ -5,17 +5,10 @@
  *
  * @module DesktopUpdatePolicy
  */
-import {
-  managedUpdatesMessage,
-  type ManagedPolicyDocument,
-  type ManagedUpdatesMode,
-} from "@t3tools/contracts";
+import type { ManagedUpdatesMode } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-
-import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
-import * as DesktopObservability from "../app/DesktopObservability.ts";
 
 export interface UpdatePolicy {
   readonly mode: ManagedUpdatesMode;
@@ -36,52 +29,14 @@ export const unmanagedUpdatePolicy: UpdatePolicy = {
   message: null,
 };
 
-function resolveUpdatePolicy(document: ManagedPolicyDocument | undefined): UpdatePolicy {
-  const updates = document?.limits?.updates;
-  if (document === undefined || updates === undefined) return unmanagedUpdatePolicy;
-  return {
-    mode: updates.mode,
-    feedUrl: updates.feedUrl,
-    allowNightly: updates.allowNightly ?? true,
-    message: managedUpdatesMessage(document.organization),
-  };
-}
+const customBuildUpdatePolicy: UpdatePolicy = {
+  mode: "off",
+  feedUrl: undefined,
+  allowNightly: false,
+  message: "Automatic updates are disabled in this custom local build.",
+};
 
-const { logInfo, logError } = DesktopObservability.makeComponentLogger("desktop-update-policy");
-
-const make = Effect.gen(function* () {
-  return yield* (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
-    Effect.map((found) => ({
-      source: found?.source,
-      policy: resolveUpdatePolicy(found?.document),
-    })),
-    Effect.tap(({ source, policy }) =>
-      policy.message === null
-        ? Effect.void
-        : logInfo("managed policy restricts updates", {
-            source,
-            mode: policy.mode,
-            customFeed: policy.feedUrl !== undefined,
-            allowNightly: policy.allowNightly,
-          }),
-    ),
-    Effect.map(({ policy }) => policy),
-    Effect.catchTags({
-      ManagedPolicyFileError: (error) =>
-        logError("updates are off because the managed policy cannot be used", {
-          path: error.path,
-          reason: error.reason,
-        }).pipe(
-          Effect.as<UpdatePolicy>({
-            mode: "off",
-            feedUrl: undefined,
-            allowNightly: false,
-            message: `Updates are off because T3 Code cannot use the managed policy at ${error.path}. Contact your administrator.`,
-          }),
-        ),
-    }),
-  );
-});
+const make = Effect.succeed(customBuildUpdatePolicy);
 
 export const layer = Layer.effect(DesktopUpdatePolicy, make);
 
