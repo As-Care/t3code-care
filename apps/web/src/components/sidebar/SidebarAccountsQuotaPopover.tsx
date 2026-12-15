@@ -25,7 +25,7 @@ import {
   SettingsIcon,
   XIcon,
 } from "lucide-react";
-import { memo, use, useEffect, useRef, useState } from "react";
+import { memo, use, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
@@ -71,6 +71,8 @@ interface AccountsQuotaDialogState {
   readonly openSeq: number;
   readonly target: AccountsQuotaDialogTarget | null;
   readonly ownerWindow: Window | null;
+  readonly refreshingAll: boolean;
+  readonly refreshes: ReadonlyMap<string, Promise<unknown>>;
 }
 
 const useAccountsQuotaDialogStore = create<AccountsQuotaDialogState>(() => ({
@@ -78,6 +80,8 @@ const useAccountsQuotaDialogStore = create<AccountsQuotaDialogState>(() => ({
   openSeq: 0,
   target: null,
   ownerWindow: null,
+  refreshingAll: false,
+  refreshes: new Map(),
 }));
 
 export function openAccountsQuotaDialog(options?: {
@@ -484,6 +488,7 @@ function AccountRefreshButton(props: {
       size="icon-xs"
       variant="ghost-muted"
       disabled={disabled}
+      aria-busy={refreshing}
       aria-label={gt`Refresh ${{ account: displayName }}`}
       onClick={onClick}
     >
@@ -645,14 +650,8 @@ function AccountQuotaItem(props: {
   readonly showEmail: boolean;
   readonly isActive: boolean;
   readonly isExpanded: boolean;
-  readonly refreshingAll: boolean;
-  readonly refreshingKey: string | null;
   readonly onToggleExpanded: (key: string) => void;
-  readonly onRefreshOne: (
-    key: string,
-    environmentId: EnvironmentId,
-    instanceId: ProviderInstanceId,
-  ) => void;
+  readonly onRefreshOne: (entry: QuotaAccountEntry) => void;
   readonly onOpenSettings: () => void;
 }) {
   const {
@@ -662,8 +661,6 @@ function AccountQuotaItem(props: {
     showEmail,
     isActive,
     isExpanded,
-    refreshingAll,
-    refreshingKey,
     onToggleExpanded,
     onRefreshOne,
     onOpenSettings,
@@ -678,20 +675,15 @@ function AccountQuotaItem(props: {
   const driverLabel = providerClients.get(provider.driver)?.label ?? String(provider.driver);
   const windows = provider.usageLimits?.windows ?? [];
   const notice = provider.usageLimits ? limitsNotice(provider.usageLimits, m) : null;
-  const isRefreshingThis = refreshingAll || refreshingKey === entry.key;
-  const refreshDisabled =
-    !entry.connected ||
-    !provider.enabled ||
-    !canRefresh ||
-    isRefreshingThis ||
-    refreshingKey !== null;
+  const isRefreshingThis = useAccountsQuotaDialogStore((state) => state.refreshes.has(entry.key));
+  const refreshDisabled = !entry.connected || !provider.enabled || !canRefresh || isRefreshingThis;
   const emailDisplay = entry.email ? (showEmail ? entry.email : maskEmail(entry.email)) : null;
 
   const containerToneClass = isActive
     ? "border-info/60 bg-info/8 ring-1 ring-info/40 shadow-md shadow-info/20"
     : "border-border/70 bg-muted/25 hover:border-border";
 
-  const handleRefreshOne = () => onRefreshOne(entry.key, entry.environmentId, provider.instanceId);
+  const handleRefreshOne = () => onRefreshOne(entry);
   const collapsedCodexPlanLabel =
     !isExpanded && provider.driver === "codex" ? entry.planLabel : null;
 
@@ -945,9 +937,7 @@ function AccountsQuotaOverview(props: {
   const [sortByRemaining, setSortByRemaining] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("cards");
-  const [refreshingAll, setRefreshingAll] = useState(false);
-  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
-  const refreshed = useRef(false);
+  const refreshingAll = useAccountsQuotaDialogStore((state) => state.refreshingAll);
 
   const routeAccountTarget = useActiveRouteAccountTarget(presentations);
   const activeTarget = explicitTarget ?? routeAccountTarget;
@@ -955,59 +945,6 @@ function AccountsQuotaOverview(props: {
     activeTarget && activeTarget.providerInstanceId !== null
       ? `${activeTarget.environmentId}:${activeTarget.providerInstanceId}`
       : null;
-
-  const connectedRefreshableIds: EnvironmentId[] = [];
-  for (const [environmentId, presentation] of presentations) {
-    if (
-      presentation.connection.phase === "connected" &&
-      presentation.serverConfig !== null &&
-      registry.get(serverEnvironment.refreshProviders.permissionAtom(environmentId))
-    ) {
-      connectedRefreshableIds.push(environmentId);
-    }
-  }
-
-  const triggerRefreshAll = () => {
-    if (connectedRefreshableIds.length === 0 || refreshingAll) return;
-    setRefreshingAll(true);
-    void Promise.allSettled(
-      connectedRefreshableIds.map((environmentId) =>
-        refreshProviders({
-          environmentId,
-          input: { limitsOnly: true, fresh: true },
-        }),
-      ),
-    ).finally(() => {
-      setRefreshingAll(false);
-    });
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- triggers a fresh provider quota fetch once per dialog open regardless of which trigger opened it
-  useEffect(() => {
-    if (refreshed.current) return;
-    refreshed.current = true;
-    triggerRefreshAll();
-  });
-
-  const triggerRefreshOne = (
-    key: string,
-    environmentId: EnvironmentId,
-    instanceId: ProviderInstanceId,
-  ) => {
-    if (
-      refreshingKey !== null ||
-      !registry.get(serverEnvironment.refreshProviders.permissionAtom(environmentId))
-    ) {
-      return;
-    }
-    setRefreshingKey(key);
-    void refreshProviders({
-      environmentId,
-      input: { instanceId, limitsOnly: true, fresh: true },
-    }).finally(() => {
-      setRefreshingKey(null);
-    });
-  };
 
   const handleOpenProvidersSettings = () => {
     onClose();
@@ -1045,6 +982,41 @@ function AccountsQuotaOverview(props: {
       });
     }
   }
+
+  const canRefreshEntry = (entry: QuotaAccountEntry) =>
+    entry.connected &&
+    entry.provider.enabled &&
+    registry.get(serverEnvironment.refreshProviders.permissionAtom(entry.environmentId));
+
+  const triggerRefreshOne = (entry: QuotaAccountEntry) => {
+    if (!canRefreshEntry(entry)) return;
+    const { key, environmentId, provider } = entry;
+    const pending = useAccountsQuotaDialogStore.getState().refreshes.get(key);
+    if (pending) return pending;
+
+    const request = refreshProviders({
+      environmentId,
+      input: { instanceId: provider.instanceId, limitsOnly: true, fresh: true },
+    }).finally(() => {
+      useAccountsQuotaDialogStore.setState((state) => {
+        const refreshes = new Map(state.refreshes);
+        refreshes.delete(key);
+        return { refreshes };
+      });
+    });
+    useAccountsQuotaDialogStore.setState((state) => ({
+      refreshes: new Map(state.refreshes).set(key, request),
+    }));
+    return request;
+  };
+
+  const triggerRefreshAll = () => {
+    if (useAccountsQuotaDialogStore.getState().refreshingAll) return;
+    useAccountsQuotaDialogStore.setState({ refreshingAll: true });
+    void Promise.allSettled(allEntries.map(triggerRefreshOne)).then(() => {
+      useAccountsQuotaDialogStore.setState({ refreshingAll: false });
+    });
+  };
 
   const activeEntryKey =
     activeTargetKey !== null && allEntries.some((entry) => entry.key === activeTargetKey)
@@ -1124,7 +1096,8 @@ function AccountsQuotaOverview(props: {
           <Button
             size="xs"
             variant="outline"
-            disabled={refreshingAll || connectedRefreshableIds.length === 0}
+            disabled={refreshingAll || !allEntries.some(canRefreshEntry)}
+            aria-busy={refreshingAll}
             onClick={triggerRefreshAll}
           >
             <RefreshIcon size="sm" refreshing={refreshingAll} />
@@ -1293,8 +1266,6 @@ function AccountsQuotaOverview(props: {
                 showEmail={showEmail}
                 isActive={entry.key === activeEntryKey}
                 isExpanded={expanded.has(entry.key)}
-                refreshingAll={refreshingAll}
-                refreshingKey={refreshingKey}
                 onToggleExpanded={toggleExpanded}
                 onRefreshOne={triggerRefreshOne}
                 onOpenSettings={handleOpenProvidersSettings}
