@@ -23,6 +23,7 @@ import {
 import { readLocalApi } from "../../localApi";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { type ChatMessage } from "../../types";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { newThreadId } from "~/lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -80,6 +81,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     composerDraftTarget,
     setThreadError,
   } = input;
+  const view = useOwnerWindow();
   const navigate = useNavigate();
   const router = useRouter();
   const createAttachmentAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
@@ -159,24 +161,22 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       composerHasPendingAttachments: composerRef.current?.hasPendingAttachments() === true,
       createAssetUrl: createAttachmentAssetUrl,
       revertThreadCheckpoint,
+      onDraftReady(prompt) {
+        if (currentRouteThreadKeyRef.current !== routeThreadKey) return;
+        promptRef.current = prompt;
+        composerRef.current?.resetCursorState({ prompt, cursor: prompt.length });
+        view.requestAnimationFrame(() => {
+          if (currentRouteThreadKeyRef.current === routeThreadKey)
+            composerRef.current?.focusAtEnd();
+        });
+      },
     });
     useComposerDraftStore.setState((store) => {
       const remaining = new Set(store.rewindingThreadKeys);
       remaining.delete(routeThreadKey);
       return { rewindingThreadKeys: remaining };
     });
-    if (rewind.error !== null) {
-      setThreadError(activeThread.id, rewind.error);
-      return;
-    }
-    if (currentRouteThreadKeyRef.current === routeThreadKey) {
-      const nextPrompt = rewind.prompt;
-      promptRef.current = nextPrompt;
-      composerRef.current?.resetCursorState({ prompt: nextPrompt, cursor: nextPrompt.length });
-      requestAnimationFrame(() => {
-        if (currentRouteThreadKeyRef.current === routeThreadKey) composerRef.current?.focusAtEnd();
-      });
-    }
+    if (rewind.error !== null) setThreadError(activeThread.id, rewind.error);
   };
   const onRevertToTurnCountStable = useStableCallback(onRevertToTurnCount);
   const onConfirmRevert = (turnCount: number, messageId: MessageId, restoreFiles: boolean) => {

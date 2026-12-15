@@ -42,6 +42,7 @@ import { Badge } from "../ui/badge";
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
 import { useComposerMenuState } from "./useComposerMenuState";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { localizeModelTrait } from "./modelTraitLabels";
 
 type ProviderOptions = ReadonlyArray<ProviderOptionSelection>;
 
@@ -127,10 +128,9 @@ function getSelectedTraits(
   resolve: MessageResolver = m,
 ) {
   const caps = getProviderModelCapabilities(models, model, provider, includePlanAgent);
-  const modelIsUnavailable =
-    keepsUnavailableModelOptions(provider, model) &&
-    resolveSelectableModel(provider, model, models) === null;
-  const descriptors = modelIsUnavailable
+  const slug = resolveSelectableModel(provider, model, models);
+  const modelIsUnavailable = keepsUnavailableModelOptions(provider, model) && slug === null;
+  const rawDescriptors = modelIsUnavailable
     ? buildUnavailableModelOptionDescriptors(
         includePlanAgent
           ? modelOptions
@@ -141,6 +141,10 @@ function getSelectedTraits(
         caps,
         selections: modelOptions,
       });
+  const descriptors =
+    modelIsUnavailable || models.find((entry) => entry.slug === slug)?.isCustom
+      ? rawDescriptors
+      : rawDescriptors.map((descriptor) => localizeModelTrait(descriptor, resolve));
   const selectDescriptors = descriptors.filter(
     (descriptor): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> =>
       descriptor.type === "select",

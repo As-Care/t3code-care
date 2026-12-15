@@ -691,7 +691,13 @@ describe("makeManagedServerProvider", () => {
         assert.deepStrictEqual(update?.usageLimits, {
           checkedAt: "2026-04-10T00:05:00.000Z",
           windows: [
-            { id: "five_hour", kind: "session", label: "Session", usedPercent: 10 },
+            {
+              id: "five_hour",
+              kind: "session",
+              label: "Session",
+              usedPercent: 10,
+              observedAt: "2026-04-10T00:00:01.000Z",
+            },
             {
               id: "seven_day",
               kind: "weekly",
@@ -763,14 +769,63 @@ describe("makeManagedServerProvider", () => {
           const sameAccount = yield* provider.getSnapshot;
           assert.deepStrictEqual(sameAccount.usageLimits, updatedLimits);
           assert.strictEqual(sameAccount.auth.label, "Pro");
+          const report = yield* provider.captureUsageReporter;
           yield* provider.refreshUsage!();
           const switched = yield* provider.getSnapshot;
           assert.strictEqual(switched.auth.email, "b@example.com");
           assert.deepStrictEqual(switched.usageLimits, switchedFailure);
+          yield* report({ ...updatedLimits, checkedAt: "2026-04-10T00:07:00.000Z" });
+          assert.deepStrictEqual((yield* provider.getSnapshot).usageLimits, switchedFailure);
           yield* (yield* Deferred.await(staleEnrichment))();
           assert.strictEqual((yield* provider.getSnapshot).auth.email, "b@example.com");
         }),
       ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
+  it.effect("waits for a shared limits check and discards it if login changes in flight", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const finish = yield* Deferred.make<void>();
+        const checks = yield* Ref.make(0);
+        const email = yield* Ref.make("a@example.com");
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Effect.map(Ref.get(email), (email) => ({
+            ...refreshedSnapshot,
+            auth: { status: "authenticated", email },
+          })),
+          checkUsageLimits: Ref.update(checks, (count) => count + 1).pipe(
+            Effect.andThen(Deferred.succeed(started, undefined)),
+            Effect.andThen(Deferred.await(finish)),
+            Effect.as({
+              checkedAt: "2026-04-10T00:05:00.000Z",
+              windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 10 }],
+            }),
+          ),
+          refreshOnInterval: false,
+        });
+        yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+        const refresh = provider.refreshUsage!({ fresh: true });
+        const first = yield* refresh.pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        const second = yield* refresh.pipe(Effect.forkChild({ startImmediately: true }));
+        assert.isUndefined(second.pollUnsafe());
+        yield* Ref.set(email, "b@example.com");
+        yield* provider.refresh;
+        yield* Deferred.succeed(finish, undefined);
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        assert.strictEqual(yield* Ref.get(checks), 1);
+        const current = yield* provider.getSnapshot;
+        assert.strictEqual(current.auth.email, "b@example.com");
+        assert.isUndefined(current.usageLimits);
+      }),
+    ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
   it.effect(

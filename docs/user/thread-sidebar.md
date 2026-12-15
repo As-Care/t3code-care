@@ -68,6 +68,12 @@ Mobile shows groups. Create and edit them on web or desktop. Threads on a machin
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works). On web and desktop, drop a thread on another project's folder to open **Move to project…** with that project chosen.
 
+On web and desktop, hold a project heading and drag it to reorder projects on this device. Pinned projects stay above the others. You can switch back to sorting by activity or creation time in **Settings → General → Project order**. To change the display name, right-click the heading or open its **…** menu and choose **Rename project**. This updates the name across the grouped checkouts and leaves the folders on disk unchanged.
+
+### Recent chats
+
+On web and desktop, **Recent chats** below **Settled** lists up to ten conversations across projects, ordered by when you last opened them or sent a message. Choosing one reveals its row in the sidebar. Opening a settled conversation leaves it settled.
+
 ## Settle, snooze, and archive
 
 | Action      | When to use          | Effect                                                                                                                                         |

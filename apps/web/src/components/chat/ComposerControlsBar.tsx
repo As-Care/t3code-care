@@ -192,8 +192,6 @@ export function ComposerControlsBar(props: {
       workspaceCwd={props.workspaceCwd}
       compact={false}
       isComposerOwned
-      // The trigger grows away from this edge when its model or effort label changes.
-      popupAlign={composerControlsCollapsed ? "start" : "end"}
       disabled={providerCatalogPending || isSendBusy}
       multipleModelsEnabled={multipleModelsEnabled}
       multipleModelSelections={multipleModelSelections}
@@ -217,7 +215,7 @@ export function ComposerControlsBar(props: {
       modelOptionsByInstance={modelOptionsByInstance}
       size={controlSize}
       triggerClassName={cn(
-        "group/model-trigger",
+        "group/model-trigger max-w-full @max-[5.5rem]/composer-model:min-w-0 @max-[5.5rem]/composer-model:px-1 @max-[5.5rem]/composer-model:[&_[data-chat-provider-model-picker-icon]+[data-chat-provider-model-picker-label]]:hidden @max-[5.5rem]/composer-model:[&_[data-chat-provider-model-picker-icon]>*:not(:first-child)]:hidden",
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
@@ -261,10 +259,12 @@ export function ComposerControlsBar(props: {
         }
       }}
       data-chat-provider-unavailable="true"
-      className="shrink-0"
+      className="min-w-0 shrink"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
+      <span className="truncate">
+        {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
+      </span>
     </ComposerControl>
   ) : (
     <>

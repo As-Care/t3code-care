@@ -78,6 +78,7 @@ import {
 } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
+import { swarmCommand } from "@t3tools/shared/swarmMessage";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
   lazy,
@@ -2702,6 +2703,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly ctrlEnter?: boolean;
     },
   ) => {
+    if (isRevertingCheckpoint) {
+      event?.preventDefault();
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;
@@ -2787,6 +2792,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       submitAfterPreparingImages(() => submitComposerRef.current(dispatchMode, submissionIntent))
     ) {
       event?.preventDefault();
+      return false;
+    }
+    if (
+      !activePendingProgress &&
+      selectedProvider === "codex" &&
+      swarmCommand.test(promptRef.current) &&
+      !promptRef.current.replace(swarmCommand, "").trim()
+    ) {
+      event?.preventDefault();
+      toastManager.add({ type: "info", title: gt`Describe the task after /swarm.` });
       return false;
     }
     if (pendingDraftWork.has(attachmentTargetKey)) {
@@ -4521,6 +4536,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
           <ReadAloudBar />
+          {isRevertingCheckpoint ? (
+            <ComposerBanner.Attachment>
+              <ComposerBanner.Root role="status" variant="info">
+                <ComposerBanner.Row>
+                  <ComposerBanner.Icon>
+                    <Spinner size="sm" />
+                  </ComposerBanner.Icon>
+                  <ComposerBanner.Content>{gt`Rewinding conversation`}</ComposerBanner.Content>
+                </ComposerBanner.Row>
+              </ComposerBanner.Root>
+            </ComposerBanner.Attachment>
+          ) : null}
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
@@ -4898,17 +4925,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !speechInput.setup.open ? null : (
               <div
                 data-chat-composer-footer="true"
+                inert={isRevertingCheckpoint}
                 className={cn(
-                  "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
+                  "@container/composer-footer flex min-w-0 items-center px-2 pb-2",
                   pendingUserInputs.length > 0 && "pt-2",
                   showMobilePendingAnswerActions &&
                     speechInput.state.phase === "idle" &&
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-1.5">{composerAttachButton}</div> : null}
+                {composerAttachButton ? (
+                  <div className="me-1.5 shrink-0 @max-[23rem]/composer-footer:me-0.5">
+                    {composerAttachButton}
+                  </div>
+                ) : null}
                 {!showProviderUnavailable ? (
-                  <div className="me-2 shrink-0">
+                  <div className="me-2 shrink-0 @max-[23rem]/composer-footer:me-0.5">
                     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
                       <ComposerExecutionModeMenu
                         runtimeMode={compatibleRuntimeMode}
@@ -4925,13 +4957,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   data-chat-composer-primary-actions-compact={
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
-                  className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
+                  className="relative flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 @max-[30rem]/composer-footer:gap-1 @max-[18rem]/composer-footer:gap-0.5"
                 >
                   <div
                     ref={attachExpandedComposerControls}
                     data-chat-composer-controls="footer"
                     data-chat-composer-footer-controls="true"
-                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
+                    className="@container/composer-model relative flex min-w-7 flex-1 items-center justify-end gap-0.5"
                   >
                     {composerControls}
                   </div>

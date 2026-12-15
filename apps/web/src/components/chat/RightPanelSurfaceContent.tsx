@@ -42,6 +42,7 @@ import {
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
+const SwarmPanel = lazy(() => import("./SwarmPanel"));
 const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
@@ -263,6 +264,17 @@ export function RightPanelSurfaceContent(props: {
           <ThreadPullRequestsPanel threadRef={threadRef} />
         </Suspense>
       );
+    case "swarm":
+      return visible && props.activeSurfaceId === surface.id ? (
+        <Suspense fallback={null}>
+          <SwarmPanel
+            key={`${scopedThreadKey(threadRef)}:${surface.id}`}
+            environmentId={threadRef.environmentId}
+            threadId={surface.sourceThreadId}
+            runId={surface.runId}
+          />
+        </Suspense>
+      ) : null;
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
     case "thread":

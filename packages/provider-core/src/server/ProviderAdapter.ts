@@ -592,6 +592,11 @@ export interface ProviderAdapterV2EnsureThreadInput {
 }
 
 export interface ProviderAdapterV2TurnInput {
+  /** Recheck before an adapter sends another prompt on its own within this turn. */
+  readonly allowAutomaticContinuation?: (
+    selection: ModelSelection,
+    runId?: RunId,
+  ) => Effect.Effect<boolean>;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;

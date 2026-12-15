@@ -409,6 +409,51 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
+  it.effect(
+    "undoes a partial group rename without taking ownership of a default name or overwriting another edit",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const projectId = ProjectId.make("project:group-rename");
+        const workspaceRoot = "/work/group-rename";
+        const title = "group-rename";
+        yield* service.create({
+          commandId: CommandId.make("create:group"),
+          projectId,
+          title,
+          workspaceRoot,
+        });
+        const rename = (id: string, name: string) =>
+          service.update({
+            projectId,
+            commandId: CommandId.make(id),
+            title: name,
+          });
+        const undo = (id: string) =>
+          service.update({
+            projectId,
+            commandId: CommandId.make(id),
+            title,
+            titleRollback: { expectedTitle: "Shared", wasCustom: false },
+          });
+        yield* rename("rename:1", "Shared");
+        yield* undo("undo:1");
+        assert.deepInclude(Option.getOrThrow(yield* service.getShell(projectId)), {
+          title,
+          hasCustomTitle: false,
+          workspaceRoot,
+        });
+        yield* rename("rename:2", "Shared");
+        yield* rename("rename:concurrent", "New name");
+        yield* undo("undo:2");
+        assert.deepInclude(Option.getOrThrow(yield* service.getShell(projectId)), {
+          title: "New name",
+          hasCustomTitle: true,
+          workspaceRoot,
+        });
+      }),
+  );
+
   it.effect("keeps a valid tracked folder list and refuses the others", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;

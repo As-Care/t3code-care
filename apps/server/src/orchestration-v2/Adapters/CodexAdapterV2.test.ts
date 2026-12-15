@@ -588,6 +588,29 @@ const threadEnvOf = (params: unknown) =>
     ? params.config[T3_THREAD_ENV_KEY]
     : undefined;
 
+it("expands only an explicit user swarm request after any inline history", () => {
+  const expand = (text: string, managed = false, prefix = "") =>
+    CodexAdapterV2.codexSwarmText(
+      { text: prefix + text, createdBy: "user" },
+      managed,
+      prefix.length,
+    );
+  const history = "/swarm historical text\n\nUser message:\n";
+  const first = expand("/\u2060swarm Check UI\nand tests", false, history);
+  assert.isTrue(first.startsWith(history + "Universal Swarm"));
+  assert.include(first, "Prefer native Codex");
+  assert.isTrue(first.endsWith("Check UI\nand tests"));
+  assert.include(expand("/swarm do it", true), "Use T3 delegate_task only");
+  assert.notInclude(expand("/swarm "), "delegate_task");
+  assert.equal(expand("continue", false, history), history + "continue");
+  for (const text of ["mention /swarm", "/swarming", "/swarm/file", "/goal do it"])
+    assert.equal(expand(text), text);
+  assert.equal(
+    CodexAdapterV2.codexSwarmText({ createdBy: "agent", text: "/swarm work" }, false),
+    "/swarm work",
+  );
+});
+
 const CODEX_TEST_THREAD_TITLE = "Codex continuation test";
 
 function makeCodexTestAppThread(input: {
@@ -1463,7 +1486,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     onRequest: (method: string, params: unknown) => Effect.Effect<void> = () => Effect.void,
     readChildMetadata?: Parameters<typeof withCodexReplayChildMetadata>[2],
     beforeEmitInbound?: CodexReplay.CodexAppServerReplayDriver["beforeEmitInbound"],
-    onUsageLimits?: CodexAdapterV2.CodexAdapterV2Options["onUsageLimits"],
+    captureUsageReporter?: CodexAdapterV2.CodexAdapterV2Options["captureUsageReporter"],
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
@@ -1531,7 +1554,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         settings: DEFAULT_CODEX_SETTINGS,
         environment: {},
         clientFactory,
-        ...(onUsageLimits ? { onUsageLimits } : {}),
+        ...(captureUsageReporter ? { captureUsageReporter } : {}),
         ...(models ? { models } : {}),
         digest: yield* Digest.Digest,
         fileSystem,
@@ -3093,7 +3116,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each(["toggled-off"] as const)(
+  it.effect.each(["toggled-off", "quota-blocked"] as const)(
     "never samples a suggestion for a %s thread",
     (delegation) =>
       Effect.gen(function* () {
@@ -3152,8 +3175,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const parentThreadId = ThreadId.make("thread-codex-suggestion-parent");
         const turn = {
           ...base,
+          ...(delegation === "quota-blocked"
+            ? { allowAutomaticContinuation: () => Effect.succeed(false) }
+            : {}),
           appThread:
-            delegation === "toggled-off"
+            delegation === "toggled-off" || delegation === "quota-blocked"
               ? base.appThread
               : delegation === "subagent"
                 ? {
@@ -5162,6 +5188,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     "new-run",
     "steer",
     "start-fails",
+    "quota-blocked",
     "keep-changed-tier",
   ] as const)("handles terminal Codex failures when retries %s", (outcome) =>
     Effect.gen(function* () {
@@ -5282,7 +5309,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ? 5
           : outcome === "repeated-interrupt"
             ? 3
-            : outcome === "stop"
+            : outcome === "stop" || outcome === "quota-blocked"
               ? 0
               : 1;
       const steeredText = "Use the smaller change.";
@@ -5490,7 +5517,19 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         attemptId: RunAttemptId.make(scenario),
         text: prompt,
       });
-      yield* harness.runtime.startTurn(turnInput);
+      const checked: Array<unknown> = [];
+      yield* harness.runtime.startTurn({
+        ...turnInput,
+        ...(outcome === "quota-blocked"
+          ? {
+              allowAutomaticContinuation: (selection, runId) =>
+                Effect.sync(() => {
+                  checked.push({ selection, runId });
+                  return false;
+                }),
+            }
+          : {}),
+      });
       if (changedTier !== undefined) {
         yield* harness.until(() =>
           harness.events.some(
@@ -5610,6 +5649,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ? "interrupted"
             : "failed",
       );
+      if (outcome === "quota-blocked") {
+        assert.deepEqual(checked, [
+          { selection: turnInput.modelSelection, runId: turnInput.runId },
+        ]);
+      }
       assert.lengthOf(starts, 1 + retries);
       assert.lengthOf(harness.terminalEvents(), 1);
       assert.lengthOf(
@@ -9169,7 +9213,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           entry.label === "account/rateLimits/updated/late"
             ? Deferred.await(terminalReceipt)
             : Effect.void,
-        () => Deferred.succeed(snapshotReceipt, undefined),
+        Effect.succeed(() => Deferred.succeed(snapshotReceipt, undefined)),
       );
       yield* harness.runtime.startTurn(
         makeCodexTestTurnInput({

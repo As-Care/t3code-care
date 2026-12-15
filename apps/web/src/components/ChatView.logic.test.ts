@@ -497,7 +497,8 @@ describe("waitForRevertedMessage", () => {
       { kind: "review-comment", contextId: review.contextId, label: review.label },
     ]).trim();
 
-    const result = await rewindToMessage({
+    const ready = Promise.withResolvers<string>();
+    const result = rewindToMessage({
       message: {
         id: messageId,
         role: "user",
@@ -516,6 +517,7 @@ describe("waitForRevertedMessage", () => {
       checkpoint: undefined,
       draftTarget: threadRef,
       composerHasPendingAttachments: false,
+      onDraftReady: ready.resolve,
       createAssetUrl: async () => {
         throw new Error("No attachment expected");
       },
@@ -537,13 +539,67 @@ describe("waitForRevertedMessage", () => {
     });
 
     const prompt = `${draftPrompt}\n\n${sentPrompt}`;
-    expect(result).toEqual({ error: null, prompt });
+    expect(await ready.promise).toBe(prompt);
     expect(useComposerDraftStore.getState().getComposerDraft(threadRef)).toMatchObject({
       prompt,
       threadContexts: [drafted, mentioned],
       environmentContexts: [machine],
       terminalContexts: [{ id: "excerpt", terminalId: "default", text: excerpt.text }],
       reviewComments: [{ id: "review", filePath: "notes.txt", text: review.text }],
+    });
+    const edited = `${prompt} please`;
+    useComposerDraftStore.getState().setPrompt(threadRef, edited);
+    expect(await result).toEqual({ error: null, prompt: edited });
+    expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt).toBe(edited);
+  });
+
+  it.each([false, true])("keeps the right draft on rewind failure (edited: %s)", async (edited) => {
+    const { projection } = projectionAtom();
+    vi.spyOn(session, "readPreparedConnection").mockReturnValue({
+      httpBaseUrl: "http://localhost",
+    } as never);
+    useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "Unsent");
+    const machine = environmentContextRecord(EnvironmentId.make("env-2"), "Build box");
+    const sent = ensureInlineContextReferences("Review", [
+      environmentContextReference(machine),
+    ]).trim();
+    const result = await rewindToMessage({
+      message: {
+        id: messageId,
+        role: "user",
+        runId: projection.messages[0]!.runId,
+        streaming: false,
+        createdAt: DateTime.formatIso(projection.updatedAt),
+        updatedAt: DateTime.formatIso(projection.updatedAt),
+        text: sent,
+        context: { version: 1, records: [machine] },
+      },
+      environmentId: threadRef.environmentId,
+      routeThreadRef: threadRef,
+      threadId: threadRef.threadId,
+      turnCount: 1,
+      restoreFiles: true,
+      checkpoint: undefined,
+      draftTarget: threadRef,
+      composerHasPendingAttachments: false,
+      onDraftReady: () => {},
+      createAssetUrl: async () => {
+        throw new Error("No attachment expected");
+      },
+      revertThreadCheckpoint: async () => {
+        const pending = store.getComposerDraft(threadRef)!;
+        expect(pending.prompt).toBe(`Unsent\n\n${sent}`);
+        expect(pending.environmentContexts).toEqual([machine]);
+        if (edited) store.setPrompt(threadRef, `${pending.prompt} please`);
+        throw new Error("Rewind failed");
+      },
+    });
+    expect(result.error).toBe("Rewind failed");
+    expect(store.getComposerDraft(threadRef)).toMatchObject({
+      prompt: edited ? `Unsent\n\n${sent} please` : "Unsent",
+      environmentContexts: edited ? [machine] : [],
     });
   });
 

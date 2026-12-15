@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthOrchestrationOperateScope, type ProjectIconOverride } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ProjectIconOverride,
+  type ProjectTitleRollback,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -12,8 +16,8 @@ import { msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
-import type { SidebarProjectGroupMember } from "../sidebarProjectGrouping";
-import { useProjects, useServerConfigs } from "../state/entities";
+import type { SidebarProjectGroupMember, SidebarProjectSnapshot } from "../sidebarProjectGrouping";
+import { readProject, useProjects, useServerConfigs } from "../state/entities";
 import { readEnvironment } from "../state/environments";
 import { projectEnvironment } from "../state/projects";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../state/session";
@@ -21,6 +25,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 
 export type ProjectGroupUpdate = Partial<{
   title: string;
+  titleRollback: ProjectTitleRollback;
   faviconPath: string | null;
   projectIcon: ProjectIconOverride | null;
   pinned: boolean;
@@ -46,6 +51,7 @@ export function useProjectGroupUpdate() {
     members: ReadonlyArray<TMember>,
     input: ProjectGroupUpdate | ((member: TMember) => ProjectGroupUpdate),
     failureTitle: string,
+    onUpdated?: (member: TMember) => void,
   ): Promise<AtomCommandResult<void, unknown>> => {
     const denied = checkProjectAccess(members, failureTitle);
     if (denied) return denied;
@@ -86,6 +92,7 @@ export function useProjectGroupUpdate() {
         );
         return result;
       }
+      onUpdated?.(member);
     }
     return AsyncResult.success(undefined);
   };
@@ -98,7 +105,46 @@ export function useProjectGroupUpdate() {
         true,
     );
 
-  return { updateProjectGroup, canOrganizeProjectGroup };
+  const renameProjectGroup = async (
+    group: SidebarProjectSnapshot,
+    name: string,
+    edited: boolean,
+  ) => {
+    const title = name.trim();
+    if (!title) {
+      toastManager.add({ type: "warning", title: m(msg("Project title cannot be empty")) });
+      return false;
+    }
+    const members = group.memberProjects;
+    if (
+      !edited ||
+      members.every((member) => member.title === title && member.hasCustomTitle === true)
+    )
+      return true;
+    const failureTitle = m(msg("Failed to rename project"));
+    const changed: SidebarProjectGroupMember[] = [];
+    const result = await updateProjectGroup(members, { title }, failureTitle, (member) => {
+      if (member.title !== title || !member.hasCustomTitle) changed.push(member);
+    });
+    if (result._tag === "Success") return true;
+    // Independent servers cannot commit atomically. Undo acknowledged writes, leaving
+    // a concurrent rename alone if another client has already changed the title.
+    for (const member of changed.reverse()) {
+      const current = readProject({ environmentId: member.environmentId, projectId: member.id });
+      if (current && current.title !== title && current.title !== member.title) continue;
+      await updateProjectGroup(
+        [member],
+        {
+          title: member.title,
+          titleRollback: { expectedTitle: title, wasCustom: member.hasCustomTitle === true },
+        },
+        failureTitle,
+      );
+    }
+    return false;
+  };
+
+  return { updateProjectGroup, canOrganizeProjectGroup, renameProjectGroup };
 }
 
 /** Pin state for a project group, shared by every list that can pin or unpin a project. */
@@ -115,9 +161,10 @@ export function useProjectPin() {
     readonly memberProjects: ReadonlyArray<ProjectGroupMember>;
     readonly pinned: boolean;
   };
-  const canPinProjectGroup = (group: PinnableGroup) =>
-    canOrganizeProjectGroup(group.memberProjects) &&
+  const canEditProjectGroup = (group: PinnableGroup) =>
     group.memberProjects.every((member) => operableEnvironmentIds.has(member.environmentId));
+  const canPinProjectGroup = (group: PinnableGroup) =>
+    canOrganizeProjectGroup(group.memberProjects) && canEditProjectGroup(group);
   const setProjectGroupPinned = (group: PinnableGroup, pinned: boolean) => {
     void updateProjectGroup(
       group.memberProjects,
@@ -127,6 +174,8 @@ export function useProjectPin() {
   };
   return {
     canPinProjectGroup,
+    canRenameProjectGroup: (group: SidebarProjectSnapshot) =>
+      !group.isScratch && canEditProjectGroup(group),
     setProjectGroupPinned,
     toggleProjectGroupPin: (group: PinnableGroup) => setProjectGroupPinned(group, !group.pinned),
   };

@@ -662,6 +662,7 @@ function surfaceTitle(
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
+  multipleSwarms: boolean,
   resolve: MessageResolver = m,
 ): string {
   switch (surface.kind) {
@@ -682,6 +683,10 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
+    case "swarm":
+      return multipleSwarms && surface.ordinal !== undefined
+        ? `${resolve(msg("Swarm"))} #${surface.ordinal}`
+        : resolve(msg("Swarm"));
     case "subagents":
       return resolve(msg("Subagents"));
     case "issue":
@@ -786,6 +791,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
+    case "swarm":
+      return <span aria-hidden="true">🐝</span>;
     case "subagents":
       return (
         <>
@@ -1296,6 +1303,7 @@ function RightPanelTab(
 export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const gt = useGT();
   const messages = useMessages();
+  const multipleSwarms = props.surfaces.filter((surface) => surface.kind === "swarm").length > 1;
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
   const browserProfiles = useBrowserDefaults().profiles;
@@ -1725,6 +1733,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 focusedSurface,
                 props.previewSessions,
                 props.terminalLabelsById,
+                multipleSwarms,
                 messages,
               ),
             }}`
@@ -1804,6 +1813,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         surface,
                         props.previewSessions,
                         props.terminalLabelsById,
+                        multipleSwarms,
                         messages,
                       )}
                       audio={tabAudioState(

@@ -2333,6 +2333,14 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
       },
     }),
+    setQuotaProtection: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-quota-protection",
+      tag: WS_METHODS.serverSetQuotaProtection,
+    }),
+    resolveQuotaProtection: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:resolve-quota-protection",
+      tag: WS_METHODS.serverResolveQuotaProtection,
+    }),
     refreshProviders: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-providers",
       tag: WS_METHODS.serverRefreshProviders,

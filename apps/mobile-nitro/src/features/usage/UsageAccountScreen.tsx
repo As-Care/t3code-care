@@ -1,3 +1,5 @@
+import { quotaAccounts } from "@t3tools/client-runtime/state/quotaProtection";
+import { QuotaAccountList } from "./QuotaProtection.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -264,6 +266,13 @@ export function UsageAccountScreen() {
               </Text>
             ) : null}
           </Card>
+          <QuotaAccountList
+            accounts={quotaAccounts(selected).filter((item) =>
+              item.instances.some(
+                (provider) => `${item.environmentId}:${provider.instanceId}` === account.key,
+              ),
+            )}
+          />
           <Card gap={8}>
             <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
               {account.environments.length

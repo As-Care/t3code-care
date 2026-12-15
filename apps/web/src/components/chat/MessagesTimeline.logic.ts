@@ -1,3 +1,4 @@
+import { swarmCommand, swarmHint } from "./swarm.logic";
 import * as DateTime from "effect/DateTime";
 import { msg, plural, part } from "gt-react";
 import {
@@ -677,6 +678,7 @@ type MessagesTimelineRowContent =
       /** The footer moved to an assistant-meta row below this run's trailing rows. */
       assistantMetaBelow?: boolean;
       suppressEmptyResponse?: boolean;
+      showSwarmLink?: boolean;
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
       revertTurnCount?: number | undefined;
@@ -1902,6 +1904,8 @@ export function deriveMessagesTimelineRows(
       })
     : new Map<MessageId, number>();
   const nextRows: MessagesTimelineRow[] = [];
+  // A folded run can hide every native board hint. Keep one link on the last visible hint or the command.
+  const swarmLinks = new Map<RunId, string>();
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
@@ -2604,6 +2608,17 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    const item = timelineEntry.projectedItem?.item;
+    if (
+      item?.runId &&
+      ((item.type === "user_message" && swarmCommand.test(timelineEntry.message.text)) ||
+        (item.type === "assistant_message" &&
+          item.nativeItemRef?.driver === "antigravity" &&
+          swarmHint.test(timelineEntry.message.text)))
+    ) {
+      swarmLinks.set(item.runId, timelineEntry.id);
+    }
+
     const assistantResponseStillInProgress =
       timelineEntry.message.role === "assistant" &&
       runIdIsActiveResponse(timelineEntry.message.runId);
@@ -2754,6 +2769,14 @@ export function deriveMessagesTimelineRows(
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
+    }
+    if (
+      swarmLinks.size &&
+      row.kind === "message" &&
+      row.projectedItem?.item.runId &&
+      swarmLinks.get(row.projectedItem.item.runId) === row.id
+    ) {
+      row = { ...row, showSwarmLink: true };
     }
     if (!timelineRowIsOwnUserMessage(row)) return row;
     const previous = result[index - 1];
@@ -3239,6 +3262,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.message === bm.message &&
         a.projectedItem === bm.projectedItem &&
         a.showAssistantMeta === bm.showAssistantMeta &&
+        a.showSwarmLink === bm.showSwarmLink &&
         a.assistantMetaBelow === bm.assistantMetaBelow &&
         a.suppressEmptyResponse === bm.suppressEmptyResponse &&
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
@@ -3256,7 +3280,7 @@ export function handoffRunsSignature(runs: ReadonlyArray<HandoffTimelineRun>): s
   return runs
     .map(
       (run) =>
-        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.hasSwarm ? run.userMessageId : ""}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
     )
     .join("\n");
 }

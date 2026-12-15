@@ -48,6 +48,7 @@ import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { readCodexSwarm } from "./CodexSwarm.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import {
@@ -3869,6 +3870,111 @@ it.effect("a fork's bounded snapshot pages into an inherited turn longer than a 
 );
 
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
+  it.effect(
+    "keeps a Codex swarm scoped to its account, deduplicates updates and preserves recent results",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("thread:swarm");
+        const now = recordsAt(0);
+        yield* store.apply(recordsThreadCreated(threadId));
+        const run = {
+          id: RunId.make("run:swarm"),
+          threadId,
+          ordinal: 1,
+          providerInstanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make("message:swarm"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "completed" as const,
+          requestedAt: now,
+          startedAt: now,
+          completedAt: now,
+          checkpointId: null,
+          contextHandoffId: null,
+        };
+        yield* store.apply({
+          id: EventId.make("event:swarm-created"),
+          threadId,
+          type: "run.created",
+          payload: run,
+          occurredAt: now,
+        });
+        let n = 0;
+        const emit = (
+          i: number,
+          status: "running" | "failed" | "completed",
+          result: string | null,
+          instance = providerInstanceId,
+          delivered = false,
+        ) =>
+          store.apply({
+            id: EventId.make(`event:swarm:${++n}`),
+            threadId,
+            type: "subagent.updated",
+            occurredAt: now,
+            payload: {
+              id: NodeId.make("worker:" + i),
+              threadId,
+              runId: run.id,
+              parentNodeId: NodeId.make("root"),
+              origin: "app_owned",
+              createdBy: "agent",
+              driver,
+              providerInstanceId: instance,
+              providerThreadId: null,
+              childThreadId: ThreadId.make("child:" + i),
+              nativeTaskRef: null,
+              ...(delivered
+                ? { completionDelivery: { state: "delivered" as const, observedByRunId: null } }
+                : {}),
+              prompt: "review " + i,
+              title: "reviewer",
+              model: null,
+              status,
+              result,
+              startedAt: now,
+              completedAt: status === "running" ? null : now,
+              updatedAt: now,
+            },
+          });
+        yield* emit(0, "running", null, ProviderInstanceId.make("other"));
+        assert.isFalse("board" in (yield* readCodexSwarm(sql, run, false)));
+        yield* emit(1, "running", null);
+        yield* emit(1, "running", null);
+        const pending = yield* readCodexSwarm(sql, run, false);
+        assert.isTrue(pending.live);
+        assert.isDefined(pending.board);
+        assert.lengthOf(pending.board.messages, 1);
+        yield* emit(1, "failed", "unavailable");
+        for (let i = 2; i <= 13; i++) yield* emit(i, "completed", "x".repeat(12000));
+        yield* emit(14, "completed", "final result");
+        yield* emit(14, "completed", "final result", providerInstanceId, true);
+        yield* store.apply({
+          id: EventId.make("event:swarm-ended"),
+          threadId,
+          type: "run.updated",
+          payload: run,
+          occurredAt: now,
+        });
+        const { runs } = yield* store.getThreadRecords(threadId, ["runs"]);
+        assert.isTrue(runs[0]?.hasSwarm);
+        const settled = yield* readCodexSwarm(sql, run, false, pending.revision);
+        assert.isDefined(settled.board);
+        assert.isFalse(settled.live);
+        assert.lengthOf(settled.board.members, 15);
+        assert.isTrue(settled.board.truncated);
+        assert.isUndefined(settled.board.messages[1]?.target);
+        assert.equal(settled.board.messages.at(-1)?.text, "final result");
+        assert.isUndefined(settled.board.messages.at(-2)?.target);
+        assert.equal(settled.board.messages.at(-1)?.target, "coordinator");
+        assert.isFalse("board" in (yield* readCodexSwarm(sql, run, false, settled.revision)));
+      }),
+  );
+
   // regression: #25157 streamed payloads are not re-parsed to read their indexed timestamps
   it.effect("indexes streamed payload timestamps without parsing the payload JSON", () =>
     Effect.gen(function* () {

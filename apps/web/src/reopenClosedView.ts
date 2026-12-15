@@ -163,6 +163,9 @@ export async function reopenClosedView(
     case "linked-thread":
       panels.openLinkedThread(ref, surface);
       break;
+    case "swarm":
+      panels.openSwarm(ref, surface.sourceThreadId, surface.runId, surface.ordinal);
+      break;
     case "workflow-run":
       return false;
     default:

@@ -5,6 +5,7 @@ import {
   ProjectId,
   type Project,
   type ProjectCreatePayload,
+  type ProjectTitleRollback,
   type ProjectTrackedFolder,
   type ProjectUpdatePayload,
   type ProjectSnapshot,
@@ -61,6 +62,7 @@ export interface ProjectCreateInput extends ProjectCreatePayload {
 }
 
 export interface ProjectUpdateInput extends ProjectUpdatePayload {
+  readonly titleRollback?: ProjectTitleRollback | undefined;
   readonly expectedMissingWorkspaceRoot?: string;
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
@@ -700,6 +702,7 @@ export const make = Effect.gen(function* () {
         commandId: input.commandId,
         projectId: input.projectId,
         ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.titleRollback?.wasCustom === false ? { restoreDefaultTitle: true as const } : {}),
         ...(workspaceRoot === previousRoot ? {} : { workspaceRoot }),
         ...(input.defaultModelSelection === undefined
           ? {}
@@ -720,6 +723,12 @@ export const make = Effect.gen(function* () {
         command,
         Effect.fnUntraced(function* (current) {
           if (current === undefined || current.deletedAt !== null) return command;
+          // The local shell can lag a rename made on a second client. Check while holding the project lock.
+          if (
+            input.titleRollback &&
+            (!current.hasCustomTitle || current.title !== input.titleRollback.expectedTitle)
+          )
+            return null;
           if (input.expectedMissingWorkspaceRoot !== undefined) {
             const root = yield* fileSystem.stat(current.workspaceRoot).pipe(
               Effect.map((stat) => (stat.type === "Directory" ? "present" : "missing")),

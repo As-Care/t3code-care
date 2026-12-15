@@ -55,36 +55,83 @@ export function applyUsageLimitsUpdate(input: {
   readonly checkedAt: string;
 }): ServerProviderUsageLimits | undefined {
   const { previous, update } = input;
-  if (update.windows.length === 0 || previous?.unavailable?.reason === "unsupported") {
+  if (
+    update.windows.length === 0 ||
+    previous?.needsUsageAccess ||
+    previous?.unavailable?.reason === "unsupported"
+  ) {
     return previous;
   }
   const merged = new Map(previous?.windows.map((window) => [window.id, window] as const));
   // Codex repeats unchanged limits on token ticks; avoid allocating snapshots for no-ops.
-  let changed = false;
+  const changed = new Set<string>();
+  const reported = Date.parse(input.checkedAt);
+  const failedAt = Date.parse(previous?.probeFailedAt ?? "");
   for (const window of update.windows) {
+    if (!Number.isFinite(window.usedPercent) || window.usedPercent < 0) continue;
     const existing = merged.get(window.id);
+    if (
+      existing &&
+      previous &&
+      (Date.parse(existing.observedAt ?? previous.checkedAt) > reported ||
+        (window.resetsAt !== undefined &&
+          Date.parse(window.resetsAt) <= reported &&
+          existing.resetsAt !== undefined &&
+          Date.parse(existing.resetsAt) > reported))
+    )
+      continue;
     const next: ServerProviderUsageWindow = {
       ...window,
       usedPercent: clampPercent(window.usedPercent),
-      ...(window.resetsAt === undefined && existing?.resetsAt !== undefined
+      ...(window.resetsAt === undefined &&
+      existing?.resetsAt !== undefined &&
+      Date.parse(existing.resetsAt) > reported
         ? { resetsAt: existing.resetsAt }
         : {}),
+      // A percent-only update cannot tell whether Codex's primary window is 5h or weekly.
       ...(window.windowDurationMins === undefined && existing?.windowDurationMins !== undefined
-        ? { windowDurationMins: existing.windowDurationMins }
+        ? {
+            windowDurationMins: existing.windowDurationMins,
+            kind: existing.kind,
+            label: existing.label,
+          }
         : {}),
     };
-    if (existing === undefined || !usageWindowEquals(existing, next)) {
+    // The first native report after a failed probe confirms just the window it names,
+    // even when the percentage is unchanged. Repeated token ticks remain no-ops.
+    const confirmed =
+      previous &&
+      existing &&
+      reported > failedAt &&
+      Date.parse(existing.observedAt ?? previous.checkedAt) <= failedAt;
+    if (existing === undefined || confirmed || !usageWindowEquals(existing, next)) {
       merged.set(window.id, next);
-      changed = true;
+      changed.add(window.id);
     }
   }
-  if (!changed && previous !== undefined) {
+  if (changed.size === 0) {
     return previous;
+  }
+  const checkedAt =
+    previous && Date.parse(previous.checkedAt) > reported ? previous.checkedAt : input.checkedAt;
+  for (const [id, window] of merged) {
+    const observedAt = changed.has(id)
+      ? input.checkedAt
+      : (window.observedAt ?? previous?.checkedAt);
+    if (observedAt !== undefined && observedAt !== checkedAt && observedAt !== window.observedAt) {
+      merged.set(id, { ...window, observedAt });
+    }
   }
   const unavailable =
     previous === undefined ? { reason: "probeFailed" as const } : previous.unavailable;
   return {
-    ...makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() }),
+    ...makeUsageLimits({ checkedAt, windows: merged.values() }),
+    ...(previous?.probeFailedAt ? { probeFailedAt: previous.probeFailedAt } : {}),
+    ...(previous?.incomplete ? { incomplete: true } : {}),
+    ...(previous?.credentialFingerprint
+      ? { credentialFingerprint: previous.credentialFingerprint }
+      : {}),
+    ...(previous?.externalUsage ? { externalUsage: previous.externalUsage } : {}),
     ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
     ...(previous?.zeroSpendCap ? { zeroSpendCap: true } : {}),
     ...(unavailable !== undefined ? { unavailable } : {}),
@@ -117,20 +164,41 @@ export function resolveUsageLimitsAfterProbe(input: {
   readonly probed: ServerProviderUsageLimits | undefined;
 }): ServerProviderUsageLimits | undefined {
   const { published, probed } = input;
-  if (probed?.unavailable?.reason === "probeFailed" && published && !published.unavailable) {
-    return published;
-  }
   if (
-    published &&
-    probed &&
-    !published.unavailable &&
-    !probed.unavailable &&
-    !probed.needsUsageAccess &&
-    Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)
-  ) {
-    return { ...probed, checkedAt: published.checkedAt, windows: published.windows };
+    !published ||
+    !probed ||
+    published.unavailable ||
+    probed.needsUsageAccess ||
+    published.needsUsageAccess ||
+    (published.credentialFingerprint &&
+      probed.credentialFingerprint &&
+      published.credentialFingerprint !== probed.credentialFingerprint)
+  )
+    return probed;
+  if (probed.unavailable?.reason === "probeFailed") {
+    return published.probeFailedAt &&
+      Date.parse(published.probeFailedAt) >= Date.parse(probed.checkedAt)
+      ? published
+      : { ...published, probeFailedAt: probed.checkedAt };
   }
-  return probed;
+  if (probed.unavailable) return probed;
+  const at = Date.parse(probed.checkedAt);
+  const next =
+    published.probeFailedAt && Date.parse(published.probeFailedAt) > at
+      ? { ...probed, probeFailedAt: published.probeFailedAt }
+      : probed;
+  if (Date.parse(published.checkedAt) <= at) return next;
+  // A full read may overlap a newer native report for only one of the windows.
+  const newer = published.windows.filter(
+    (window) => Date.parse(window.observedAt ?? published.checkedAt) > at,
+  );
+  const windows = [
+    ...newer,
+    ...probed.windows
+      .filter((window) => !newer.some((item) => item.id === window.id))
+      .map((window) => ({ ...window, observedAt: window.observedAt ?? probed.checkedAt })),
+  ];
+  return { ...next, checkedAt: published.checkedAt, windows: sortWindows(windows) };
 }
 
 /** What a provider reports when its limits need the user's usage access first. */

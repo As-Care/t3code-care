@@ -1,3 +1,4 @@
+import { swarmCommand } from "@t3tools/shared/swarmMessage";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -591,6 +592,39 @@ function codexItemStatus(status: "inProgress" | "completed" | "failed" | "declin
  */
 function codexSkillMentionText(text: string): string {
   return text.replace(SKILL_MENTION_PATTERN, "$1$$$2");
+}
+
+export function codexSwarmText(
+  message: Pick<
+    ProviderAdapter.ProviderAdapterV2TurnMessage,
+    "text" | "createdBy" | "senderThreadId"
+  >,
+  managed: boolean,
+  inlineContextLength = 0,
+) {
+  const { text } = message;
+  if (message.createdBy !== "user" || message.senderThreadId !== undefined) return text;
+  const request = text.slice(inlineContextLength);
+  if (!swarmCommand.test(request)) return text;
+  const task = request.replace(swarmCommand, "").trimStart();
+  const prefix = text.slice(0, inlineContextLength);
+  if (!task)
+    return prefix + "Ask me for the task to coordinate. Do not start work or delegate yet.";
+  return (
+    prefix +
+    [
+      "Universal Swarm. For this request only, act as coordinator. I explicitly request parallel subagents for independent work. Respect the existing permission, planning and approval rules.",
+      managed
+        ? "Native agents are disabled for this account. Use T3 delegate_task only."
+        : "Prefer native Codex subagents. Use T3 delegate_task if native agents are unavailable or an isolated worktree is needed.",
+      "Use this environment, account, model and permissions only. For T3, check orchestrator_capabilities first and inherit this target. If delegation is unavailable or blocked, explain the limitation and what you can do yourself. Never claim a delegation that did not occur.",
+      "Break the task into independent assignments with descriptive names. Use 0–1 helpers for simple work, 2–3 for ordinary features, 3–5 for complex work, at most 5 at once. Avoid redundant work and recursive delegation.",
+      "Give each file a single writer. Keep reviews read-only, serialize dependencies, and isolate conflicting edits in a T3 worktree only if the committed base suffices. Preserve uncommitted changes.",
+      "Wait for the results, integrate changes, verify against my request, and report outcomes and unresolved issues in my language.",
+      "",
+      task,
+    ].join("\n")
+  );
 }
 
 const BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH = 200;
@@ -2312,7 +2346,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   { instanceId, environment, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
   hooks: Pick<
     CodexAdapterV2Options,
-    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models"
+    "captureUsageReporter" | "resolveRuntime" | "compatibility" | "models"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2370,7 +2404,7 @@ export interface CodexAdapterV2Options {
   readonly settings: CodexSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly clientFactory: CodexAppServerClientFactoryShape;
-  readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
+  readonly captureUsageReporter?: Effect.Effect<ManagedServerProvider["applyUsageLimits"]>;
   /** The provider's published models, read per turn for catalog defaults. */
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
   readonly resolveRuntime?: Effect.Effect<CodexEffectiveRuntime, ProviderSetupError, Scope.Scope>;
@@ -2428,6 +2462,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     }),
     openSession: Effect.fn("CodexAdapterV2.openSession")(
       function* (input) {
+        const onUsageLimits = yield* adapterOptions.captureUsageReporter ?? Effect.undefined;
         const scope = yield* Scope.Scope;
         const resolvedRuntime =
           adapterOptions.resolveRuntime === undefined
@@ -2987,7 +3022,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ) {
             if (
               isDelegatedAppThread(context.input.appThread) ||
-              !(yield* promptSuggestionsEnabled)
+              !(yield* promptSuggestionsEnabled) ||
+              (context.input.allowAutomaticContinuation &&
+                !(yield* context.input.allowAutomaticContinuation(context.input.modelSelection)))
             ) {
               return;
             }
@@ -3798,6 +3835,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ...(input.reopen
                 ? {
                     runId: input.subagent.parentContext.projectionRunId,
+                    ...(input.subagent.parentContext.projectionRunId === null
+                      ? { swarmRootRunId: input.subagent.parentContext.input.runId }
+                      : {}),
                     parentNodeId: input.subagent.parentContext.itemParentNodeId,
                   }
                 : {}),
@@ -4161,6 +4201,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               id: subagentNodeId,
               threadId: input.context.projectionThreadId,
               runId: input.context.projectionRunId,
+              ...(input.context.projectionRunId === null
+                ? { swarmRootRunId: input.context.input.runId }
+                : {}),
               parentNodeId: input.context.itemParentNodeId,
               origin: "provider_native",
               createdBy: "agent",
@@ -4571,10 +4614,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const toCodexInput = Effect.fn("CodexAdapterV2.toCodexInput")(function* (
           message: ProviderAdapter.ProviderAdapterV2TurnMessage,
           model: string,
+          inlineContextLength = 0,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
-            text: codexSkillMentionText(message.text),
+            text: codexSkillMentionText(
+              codexSwarmText(
+                message,
+                adapterOptions.resolveRuntime !== undefined,
+                inlineContextLength,
+              ),
+            ),
             attachments: message.attachments,
             resolveExtractedTextPath: (path) =>
               DocumentText.resolveExtractedTextPath(path).pipe(
@@ -5910,9 +5960,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               });
             }
             const update = codexRateLimitsToUpdate(payload.rateLimits, previous);
-            if (update && adapterOptions.onUsageLimits) {
+            if (update && onUsageLimits) {
               const checkedAt = DateTime.formatIso(yield* DateTime.now);
-              yield* adapterOptions.onUsageLimits({ ...update, checkedAt });
+              yield* onUsageLimits({ ...update, checkedAt });
             }
           }).pipe(Effect.orDie),
         );
@@ -8413,6 +8463,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 Effect.andThen(
                   Effect.gen(function* () {
                     const nativeThreadId = yield* getNativeThreadId(context.providerThread);
+                    const allow = context.input.allowAutomaticContinuation;
+                    if (
+                      allow &&
+                      !(yield* allow(context.input.modelSelection, context.input.runId))
+                    ) {
+                      // Keep the failed attempt's real terminal, without dispatching a continuation.
+                      yield* finalizeCodexTurn(terminal);
+                      return;
+                    }
                     const claimed = yield* turnTerminalizationPermit.withPermits(1)(
                       Effect.gen(function* () {
                         if (
@@ -9739,7 +9798,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 return yield* activateGoal(
                   turnInput,
                   nativeThreadId,
-                  toCodexInput(turnInput.message, turnInput.modelSelection.model),
+                  toCodexInput(
+                    turnInput.message,
+                    turnInput.modelSelection.model,
+                    turnInput.inlineContextLength,
+                  ),
                 );
               }
               // Not in startNativeTurn: a retry would replay its captured, possibly stale title.
@@ -9749,7 +9812,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               yield* startNativeTurn(
                 turnInput,
                 !continuation
-                  ? yield* toCodexInput(turnInput.message, turnInput.modelSelection.model)
+                  ? yield* toCodexInput(
+                      turnInput.message,
+                      turnInput.modelSelection.model,
+                      turnInput.inlineContextLength,
+                    )
                   : [],
                 continuesRestartGoal,
               );

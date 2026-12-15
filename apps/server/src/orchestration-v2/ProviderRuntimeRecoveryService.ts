@@ -16,6 +16,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { QuotaProtection } from "../provider/QuotaProtection.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -175,6 +176,7 @@ const cancelledItem = (
 
 export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
+  const quota = Option.getOrUndefined(yield* Effect.serviceOption(QuotaProtection));
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
@@ -262,7 +264,12 @@ export const make = Effect.gen(function* () {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
+      let hasQuotaWait = false;
       for (const run of nonterminalRuns(projection)) {
+        if (quota && (yield* quota.isParked(run.id))) {
+          hasQuotaWait = true;
+          continue;
+        }
         if (run.status === "waiting") {
           const checkpointEffects = yield* outbox
             .listByCommandId(CommandId.make(`command:effect:checkpoint.capture:${run.id}`))
@@ -1053,13 +1060,16 @@ export const make = Effect.gen(function* () {
       const stoppedSessions = projection.providerSessions.filter(
         (candidate) => candidate.status !== "stopped" && candidate.status !== "error",
       ).length;
+      const retiredTypes = hasQuotaWait
+        ? EffectOutbox.PROCESS_BOUND_EFFECT_TYPES.filter((type) => type !== "provider-turn.start")
+        : EffectOutbox.PROCESS_BOUND_EFFECT_TYPES;
       let retiredEffects: number;
       let cancelledEffectIds: ReadonlyArray<string> = [];
       if (events.length === 0) {
         const retiredEffectIds = yield* outbox
           .cancelUnsettled({
             threadId: projection.thread.id,
-            effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
+            effectTypes: retiredTypes,
             reason: detail,
           })
           .pipe(
@@ -1086,7 +1096,7 @@ export const make = Effect.gen(function* () {
             ),
             effects,
             cancelUnsettledEffects: {
-              effectTypes: EffectOutbox.PROCESS_BOUND_EFFECT_TYPES,
+              effectTypes: retiredTypes,
               reason: detail,
             },
           })

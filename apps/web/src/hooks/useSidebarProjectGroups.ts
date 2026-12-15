@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useMessages } from "gt-react";
 
 import { orderItemsByPreferredIds, sortSidebarV2ProjectGroups } from "../components/Sidebar.logic";
@@ -5,11 +6,29 @@ import {
   getProjectOrderKey,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import { readLocalStorageValue, writeLocalStorageValue } from "./useLocalStorage";
+import * as Schema from "effect/Schema";
+import {
+  buildSidebarProjectSnapshots,
+  type SidebarProjectSnapshot,
+} from "../sidebarProjectGrouping";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
-import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
-import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
-import { useClientSettings } from "./useSettings";
+import {
+  useAllEnvironmentShellsBootstrapped,
+  useDelegatedUnderParent,
+  useProjects,
+  useQuietThreadShells,
+} from "../state/entities";
+import {
+  completeProjectOrder,
+  legacyProjectCwdPreferenceKey,
+  useUiStateStore,
+} from "../uiStateStore";
+import {
+  useClientSettings,
+  useClientSettingsHydrated,
+  persistClientSettingsPatch,
+} from "./useSettings";
 
 export function useSidebarProjectGroups() {
   const projects = useProjects();
@@ -45,5 +64,39 @@ export function useSidebarProjectGroups() {
     },
     resolve,
   );
-  return sortSidebarV2ProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
+  if (sortOrder === "manual" && projectOrder.length > 0) return unsortedGroups;
+  return sortSidebarV2ProjectGroups(
+    unsortedGroups,
+    threads,
+    sortOrder === "manual" ? "updated_at" : sortOrder,
+    delegatedUnderParent,
+  );
+}
+
+const ORDER_MIGRATED_KEY = "t3code:sidebar:manual-project-order:v1";
+
+export function useRememberProjectOrder(groups: readonly SidebarProjectSnapshot[]) {
+  const hydrated = useClientSettingsHydrated();
+  const bootstrapped = useAllEnvironmentShellsBootstrapped();
+  const mode = useClientSettings((s) => s.sidebarProjectSortOrder);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- freeze the previous default once, after the device settings and initial environment shells arrive
+  useEffect(() => {
+    if (!hydrated) return;
+    // Older clients persisted all defaults, even when the user never touched this preference.
+    if (!readLocalStorageValue(ORDER_MIGRATED_KEY, false, Schema.Boolean)) {
+      writeLocalStorageValue(ORDER_MIGRATED_KEY, true, false, Schema.Boolean);
+      if (mode === "updated_at")
+        void persistClientSettingsPatch({ sidebarProjectSortOrder: "manual" });
+    }
+    if (!bootstrapped || mode !== "manual" || groups.length === 0) return;
+    const saved = useUiStateStore.getState().projectOrder;
+    const order = completeProjectOrder(
+      saved,
+      groups.flatMap((group) => group.memberProjects),
+    );
+    if (saved.length !== order.length || order.some((id, i) => saved[i] !== id)) {
+      useUiStateStore.setState({ projectOrder: order });
+    }
+  }, [bootstrapped, groups, hydrated, mode]);
 }

@@ -128,6 +128,7 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { QuotaProtection } from "../provider/QuotaProtection.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -1530,6 +1531,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const quota = Option.getOrUndefined(yield* Effect.serviceOption(QuotaProtection));
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3328,6 +3330,16 @@ const make = Effect.gen(function* () {
           baseRef: branchAtBase ? branch : base.commitSha,
           startFromOrigin: false,
         };
+      }
+      if (
+        !isRetryOfAcceptedDelegation &&
+        quota &&
+        !(yield* quota.allowAuxiliary(target.modelSelection))
+      ) {
+        return yield* failure(
+          "provider_unavailable",
+          "Quota Protection blocked delegation to this account.",
+        );
       }
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call

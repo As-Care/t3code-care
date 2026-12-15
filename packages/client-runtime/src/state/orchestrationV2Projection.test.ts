@@ -1337,3 +1337,49 @@ describe("compacted reasoning live settle", () => {
     });
   });
 });
+
+it("only exposes a Codex swarm for a local child on the same account and keeps it across lifecycle updates", () => {
+  const projection = { ...emptyProjection, runs: [run] };
+  const event = {
+    id: EventId.make("event:swarm-child"),
+    type: "subagent.updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: NodeId.make("node:worker"),
+      threadId,
+      runId,
+      parentNodeId: NodeId.make("root"),
+      origin: "provider_native",
+      createdBy: "agent",
+      driver: ProviderDriverKind.make("codex"),
+      providerInstanceId: run.providerInstanceId,
+      providerThreadId: null,
+      childThreadId: ThreadId.make("thread:worker"),
+      nativeTaskRef: null,
+      prompt: "",
+      title: null,
+      model: null,
+      status: "running",
+      result: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+    },
+  } satisfies OrchestrationV2DomainEvent;
+  const different = applyOrchestrationV2ProjectionEvent(projection, {
+    ...event,
+    payload: { ...event.payload, providerInstanceId: ProviderInstanceId.make("other") },
+  });
+  expect(different?.runs).toBe(projection.runs);
+  const marked = applyOrchestrationV2ProjectionEvent(projection, event);
+  expect(marked?.runs[0]?.hasSwarm).toBe(true);
+  const settled = applyOrchestrationV2ProjectionEvent(marked, {
+    id: EventId.make("event:swarm-ended"),
+    type: "run.updated",
+    threadId,
+    occurredAt: now,
+    payload: run,
+  });
+  expect(settled?.runs[0]?.hasSwarm).toBe(true);
+});

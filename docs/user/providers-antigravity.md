@@ -38,6 +38,10 @@ API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Goog
 - **Subagents**: Batched subagent activity is inspectable read-only via **Subagent work** (**Work** on mobile).
 - Antigravity creates empty `.gemini/skills` and `.agents/skills` directories in workspaces on start (untracked by Git).
 
+### Follow a swarm
+
+On desktop and web, send `/swarm` with a task in an Antigravity chat. Choose **Open the Swarm UI** in the conversation to follow assignments and replies in the right panel. Select a bee to see its work or a board message to replay that moment. Return to the latest message to follow new activity. The panel reads the board saved by Antigravity on the environment running the task. Closing it leaves the swarm running.
+
 ### Skills and attachments
 
 - **Project skills**: Loaded in priority order from `.gemini/skills`, `.agents/skills`, then `.agent/skills`.

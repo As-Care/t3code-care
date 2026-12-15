@@ -1,3 +1,5 @@
+import { SwarmLink } from "./SwarmLink";
+import { swarmHint } from "./swarm.logic";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -41,6 +43,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const item = row.projectedItem?.item;
+  const hint =
+    item?.nativeItemRef?.driver === "antigravity" && item.runId && ctx.threadRef
+      ? swarmHint.exec(text)
+      : null;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
@@ -70,7 +77,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             listRef={ctx.listRef}
           >
             <ChatMarkdown
-              text={messageText}
+              text={hint ? messageText.slice(0, hint.index) : messageText}
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
@@ -91,6 +98,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        {row.showSwarmLink && ctx.threadRef && item?.runId ? (
+          <SwarmLink threadRef={ctx.threadRef} sourceThreadId={item.threadId} runId={item.runId} />
+        ) : null}
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
         row.projectedItem?.item.status === "interrupted" ? (

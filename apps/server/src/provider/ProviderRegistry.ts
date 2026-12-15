@@ -384,6 +384,12 @@ const carrySavedAntigravityAccount = (
     !nextProvider.enabled ||
     nextProvider.auth.status !== "unknown" ||
     previousProvider.auth.status !== "authenticated" ||
+    nextProvider.usageLimits?.needsUsageAccess ||
+    (nextProvider.auth.email !== undefined &&
+      nextProvider.auth.email.toLowerCase() !== previousProvider.auth.email?.toLowerCase()) ||
+    (nextProvider.usageLimits !== undefined &&
+      nextProvider.auth.email === undefined &&
+      previousProvider.auth.email !== undefined) ||
     (nextProvider.auth.type !== undefined &&
       nextProvider.auth.type !== previousProvider.auth.type) ||
     (!nextProvider.installed && nextProvider.status !== "warning")

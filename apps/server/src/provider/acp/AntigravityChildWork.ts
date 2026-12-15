@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import { decodeSwarmRoster } from "./AntigravitySwarm.ts";
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
 import {
   boundAntigravityToolText,
@@ -1418,26 +1419,6 @@ function swarmRoleLabel(descriptorRole: string | undefined): string | undefined 
   const match = /^Swarm Worker \((.+)\)$/.exec(trimmed);
   return match?.[1] !== undefined ? `@${match[1].trim()}` : undefined;
 }
-
-const decodeSwarmRoster = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      members: Schema.optional(
-        Schema.Record(
-          Schema.String,
-          Schema.Struct({
-            conversation_id: Schema.optional(Schema.String),
-            role: Schema.optional(Schema.String),
-            killed: Schema.optional(Schema.Boolean),
-            desired_state: Schema.optional(Schema.String),
-            phase: Schema.optional(Schema.String),
-            wake_mode: Schema.optional(Schema.String),
-          }),
-        ),
-      ),
-    }),
-  ),
-);
 
 interface DiskSwarmMember {
   readonly name: string;

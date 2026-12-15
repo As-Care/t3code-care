@@ -1,4 +1,10 @@
-import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
+import { QUOTA_COPY, quotaRequestLabel } from "@t3tools/client-runtime/state/quotaProtection";
+import type {
+  EnvironmentId,
+  UsageLimitsReport,
+  ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -11,6 +17,8 @@ import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { LimitWindows, ResetCredits } from "../usage/UsageLimits";
+import { ProtectionIcon } from "../usage/QuotaProtectionIndicator";
+import { openQuotaProtection } from "../usage/QuotaProtectionDialog";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
@@ -45,6 +53,42 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
       {account.plan ? ` · ${account.plan}` : null}
     </>
   );
+}
+
+export function quotaProtectionBannerItem(
+  providers: readonly ServerProvider[],
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  resolve: MessageResolver,
+): ComposerBannerStackItem | null {
+  for (const provider of providers) {
+    const state = provider.quotaProtection;
+    const request = state?.requests.find(
+      (item) => item.threadId === threadId && item.phase !== "notice",
+    );
+    if (!state || !request) continue;
+    return {
+      id: "quota-protection",
+      variant: "warning",
+      icon: <ProtectionIcon tone="triggered" className="size-4" />,
+      title:
+        request.reasons.length || request.unknownPool
+          ? quotaRequestLabel(request, resolve)
+          : resolve(QUOTA_COPY.changed),
+      actions: (
+        <Button
+          size="xs"
+          variant="warning-outline"
+          onClick={() => {
+            openQuotaProtection(environmentId, provider.instanceId, state.accountKey, "requests");
+          }}
+        >
+          {resolve(QUOTA_COPY.title)}
+        </Button>
+      ),
+    };
+  }
+  return null;
 }
 
 export function usageLimitsBannerItem(

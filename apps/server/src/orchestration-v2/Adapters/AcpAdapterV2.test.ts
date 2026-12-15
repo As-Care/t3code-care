@@ -1424,10 +1424,13 @@ describe("AcpAdapterV2", () => {
         modelSelection,
         runtimePolicy,
       });
-      const runTurn = (ordinal: number) =>
+      const runTurn = (
+        ordinal: number,
+        allowAutomaticContinuation?: ProviderAdapter.ProviderAdapterV2TurnInput["allowAutomaticContinuation"],
+      ) =>
         Effect.gen(function* () {
-          yield* runtime.startTurn(
-            makeTurnInput({
+          yield* runtime.startTurn({
+            ...makeTurnInput({
               threadId,
               providerThread,
               instanceId,
@@ -1435,7 +1438,8 @@ describe("AcpAdapterV2", () => {
               now: yield* DateTime.now,
               ordinal,
             }),
-          );
+            ...(allowAutomaticContinuation ? { allowAutomaticContinuation } : {}),
+          });
           return Array.from(
             yield* runtime.events.pipe(
               Stream.takeUntil((event) => event.type === "turn.terminal"),
@@ -1467,6 +1471,24 @@ describe("AcpAdapterV2", () => {
       assert.deepEqual(promptTexts.slice(3), ["continue"], "a turn resumes only once");
       // The resume reads evidence from its whole turn, and a new turn starts over.
       assert.deepEqual(turnStarts, [undefined, watchedChecks[0], undefined, watchedChecks[2]]);
+
+      const checked: Array<unknown> = [];
+      const blocked = yield* runTurn(3, (selection, runId) =>
+        Effect.sync(() => {
+          checked.push({ selection, runId });
+          return false;
+        }),
+      );
+      const terminal = blocked.at(-1);
+      if (terminal?.type !== "turn.terminal" || terminal.status !== "failed") {
+        return assert.fail("expected the original failure without resending the prompt");
+      }
+      assert.deepEqual(checked, [
+        { selection: modelSelection, runId: RunId.make(`run:${threadId}:3`) },
+      ]);
+      assert.deepEqual(terminal.failure, notFound);
+      assert.deepEqual(retryTitles(blocked), []);
+      assert.equal(promptTexts.length, 5);
     }).pipe(Effect.provide(layerTest)),
   );
 

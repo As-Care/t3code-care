@@ -61,7 +61,6 @@ import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
-  projectGroupTitleNeedsUpdate,
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
@@ -305,7 +304,8 @@ function ProjectDetail({
       ? window.desktopBridge?.pickProjectFavicon
       : undefined;
 
-  const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
+  const { updateProjectGroup, canOrganizeProjectGroup, renameProjectGroup } =
+    useProjectGroupUpdate();
   const updateAllMembers = (
     input: ProjectGroupUpdate | ((member: SidebarProjectGroupMember) => ProjectGroupUpdate),
     failureTitle: string,
@@ -318,17 +318,6 @@ function ProjectDetail({
     setIsOrganizing(true);
     await updateProjectGroup(allMembers, input, failureTitle);
     setIsOrganizing(false);
-  };
-
-  const renameGroup = async (input: HTMLInputElement, wasEdited: boolean) => {
-    const title = input.value.trim();
-    if (!title) {
-      input.value = group.displayName;
-      toastManager.add({ type: "warning", title: gt`Project title cannot be empty` });
-      return;
-    }
-    if (!projectGroupTitleNeedsUpdate(group.memberProjects, title, wasEdited)) return;
-    await updateAllMembers({ title }, gt`Failed to rename project`);
   };
 
   const [faviconPickerOpen, setFaviconPickerOpen] = useComposerMenuState(!canEditGroup);
@@ -592,7 +581,10 @@ function ProjectDetail({
                 onBlur={(event) => {
                   const wasEdited = projectNameEditedRef.current;
                   projectNameEditedRef.current = false;
-                  void renameGroup(event.currentTarget, wasEdited);
+                  const input = event.currentTarget;
+                  void renameProjectGroup(group, input.value, wasEdited).then((saved) => {
+                    if (!saved && !projectNameEditedRef.current) input.value = group.displayName;
+                  });
                 }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.keyCode === 229) return;

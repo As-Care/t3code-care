@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type {
   EnvironmentId,
@@ -5,11 +6,11 @@ import type {
   ServerProvider,
   ServerProviderUsageWindow,
 } from "@t3tools/contracts";
-import { remainingPercent } from "@t3tools/shared/usageLimits";
+import { QUOTA_COPY, quotaModelTone } from "@t3tools/client-runtime/state/quotaProtection";
+import { quotaWindowMatchesModel, remainingPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
-import { RefreshCwIcon } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
@@ -20,6 +21,48 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { openQuotaProtection } from "../usage/QuotaProtectionDialog";
+import {
+  ProtectionIcon,
+  ProtectionTooltip,
+  ProtectionTick,
+  protectionHint,
+  protectionMark,
+} from "../usage/QuotaProtectionIndicator";
+import { RefreshIcon } from "../ui/refresh-icon";
+
+// Keeps the spin visible past IntersectionObserver's async start frame when the RPC settles fast.
+export const MIN_REFRESH_SPIN_MS = 600;
+
+export function awaitRefreshWithMinimumSpin<T>(
+  request: Promise<T>,
+  options?: {
+    readonly minDurationMs?: number;
+    readonly registerTimer?: (timer: ReturnType<typeof setTimeout>) => () => void;
+    readonly reducedMotion?: boolean;
+  },
+): Promise<PromiseSettledResult<T>> {
+  const minDurationMs = options?.minDurationMs ?? MIN_REFRESH_SPIN_MS;
+  const reducedMotion =
+    options?.reducedMotion ??
+    (typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  const minSpinDelay =
+    reducedMotion || minDurationMs <= 0
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          let unregister = () => {};
+          const timer = setTimeout(() => {
+            unregister();
+            resolve();
+          }, minDurationMs);
+          unregister = options?.registerTimer?.(timer) ?? (() => {});
+        });
+
+  return Promise.allSettled([request, minSpinDelay]).then(([requestResult]) => requestResult);
+}
 
 interface WindowGroup {
   readonly key: string;
@@ -194,8 +237,107 @@ function ContextRing({ percent }: { readonly percent: number }) {
   );
 }
 
+const QUOTA_POOL_TONES = {
+  session: {
+    dotClass: "bg-sky-500 dark:bg-sky-400",
+    labelClass: "text-sky-700 dark:text-sky-300",
+    percentClass: "text-sky-700 dark:text-sky-300",
+    trackClass: "border-sky-500/30 bg-sky-500/8 dark:border-sky-400/25 dark:bg-sky-400/10",
+    fillGradient: "linear-gradient(180deg, rgb(56 189 248 / 0.92) 0%, rgb(2 132 199 / 0.96) 100%)",
+  },
+  weekly: {
+    dotClass: "bg-violet-500 dark:bg-violet-400",
+    labelClass: "text-violet-700 dark:text-violet-300",
+    percentClass: "text-violet-700 dark:text-violet-300",
+    trackClass:
+      "border-violet-500/30 bg-violet-500/8 dark:border-violet-400/25 dark:bg-violet-400/10",
+    fillGradient:
+      "linear-gradient(180deg, rgb(167 139 250 / 0.92) 0%, rgb(109 40 217 / 0.96) 100%)",
+  },
+} as const;
+
+function QuotaPoolTank(props: {
+  readonly mark: ReturnType<typeof protectionMark>;
+  readonly pool: "session" | "weekly";
+  readonly label: string;
+  readonly ariaLabel: string;
+  readonly window: ServerProviderUsageWindow | null;
+  readonly countdown: string | null;
+}) {
+  const { pool, label, ariaLabel, window, countdown, mark } = props;
+  const tone = QUOTA_POOL_TONES[pool];
+  const remaining = window !== null && mark?.tone !== "unknown" ? remainingPercent(window) : null;
+  const fillPct = remaining !== null && remaining > 0 ? Math.max(6, Math.min(100, remaining)) : 0;
+
+  return (
+    <ProtectionTooltip text={mark?.text}>
+      <div
+        data-quota-pool={pool}
+        aria-label={ariaLabel}
+        className="flex min-w-0 flex-col items-center justify-between gap-1.5"
+      >
+        <div className="flex max-w-full items-center gap-1">
+          <span
+            aria-hidden="true"
+            className={cn("size-1.5 shrink-0 rounded-full", tone.dotClass)}
+          />
+          <span className={cn("truncate text-3xs font-semibold", tone.labelClass)}>{label}</span>
+        </div>
+
+        <div
+          className={cn(
+            "relative flex h-28 w-7 items-center justify-center overflow-hidden rounded-full border shadow-inner",
+            remaining !== null
+              ? tone.trackClass
+              : "border-dashed border-border/70 bg-background/40",
+          )}
+        >
+          {remaining !== null ? (
+            <>
+              {fillPct > 0 ? (
+                <div
+                  className="absolute inset-x-0.5 bottom-0.5 rounded-b-full transition-[height] duration-300"
+                  style={{
+                    height: `calc(${fillPct}% - 4px)`,
+                    background: tone.fillGradient,
+                  }}
+                >
+                  {fillPct > 4 ? <div className="h-1 w-full rounded-full bg-white/35" /> : null}
+                </div>
+              ) : null}
+              <div className="pointer-events-none absolute inset-y-2 left-1.5 w-1 rounded-full bg-white/20" />
+            </>
+          ) : (
+            <span aria-hidden="true" className="text-3xs text-muted-foreground/60">
+              -
+            </span>
+          )}
+          {mark && <ProtectionTick vertical threshold={mark.threshold} />}
+        </div>
+
+        <div className="flex w-full flex-col items-center gap-0.5 text-center">
+          <span
+            className={cn(
+              "text-xs font-semibold tabular-nums",
+              remaining === null
+                ? "text-muted-foreground"
+                : (mark?.textClass ??
+                    (remaining <= 10 ? "text-error-foreground" : tone.percentClass)),
+            )}
+          >
+            {remaining !== null ? `${remaining}%` : "-"}
+          </span>
+          <span className="max-w-full truncate text-3xs text-muted-foreground tabular-nums">
+            {remaining === null ? "-" : (countdown ?? "-")}
+          </span>
+        </div>
+      </div>
+    </ProtectionTooltip>
+  );
+}
+
 /**
- * Obsidian-Prism inspired compact status pill + context vial popover.
+ * Obsidian-Prism inspired compact status pill + dual quota pool popover.
  * Strictly reads ONLY the active thread's selected provider instance and model.
  */
 export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(props: {
@@ -220,13 +362,36 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
 
+  const accountKey = `${environmentId}:${selectedInstanceId}`;
   const [open, setOpen] = useState(false);
   const [manualGroupKey, setManualGroupKey] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<{
+    readonly key: string;
+    readonly message: string;
+  } | null>(null);
+  const refreshingRef = useRef<string | null>(null);
+  const refreshTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(null);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels pending minimum-spin timers on unmount
+  useEffect(() => {
+    return () => {
+      const timers = refreshTimersRef.current;
+      if (!timers) return;
+      for (const timer of timers) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const canRefresh = useAtomValue(serverEnvironment.refreshProviders.permissionAtom(environmentId));
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+
+  const refreshing = refreshingKey === accountKey;
+  const currentRefreshError = refreshError?.key === accountKey ? refreshError.message : null;
 
   const activeProvider = providers.find((provider) => provider.instanceId === selectedInstanceId);
   const activeModelObj = activeProvider?.models.find((model) => model.slug === selectedModel);
@@ -238,22 +403,53 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
       : String(selectedInstanceId));
 
   const windowGroups = groupProviderWindows(activeProvider, gt`Quota`);
-  const defaultGroupKey = selectActiveGroupKey(windowGroups, selectedModel);
+  const protection = activeProvider?.quotaProtection;
+  const protectionTone = activeProvider ? quotaModelTone(activeProvider, selectedModel) : "off";
+  const hint =
+    activeProvider && protectionTone !== "off"
+      ? protectionHint(activeProvider, m, selectedModel)
+      : undefined;
+  const defaultGroupKey =
+    activeProvider && protectionTone !== "off"
+      ? windowGroups.find((group) =>
+          group.windows.some((window) =>
+            quotaWindowMatchesModel(activeProvider, window, selectedModel),
+          ),
+        )?.key
+      : selectActiveGroupKey(windowGroups, selectedModel);
   const currentGroup =
     windowGroups.find((group) => group.key === manualGroupKey) ??
     windowGroups.find((group) => group.key === defaultGroupKey) ??
-    windowGroups[0] ??
+    (protectionTone === "unknown" ? null : windowGroups[0]) ??
     null;
 
-  const activeModelGroup =
-    windowGroups.find((group) => group.key === defaultGroupKey) ?? windowGroups[0] ?? null;
+  const modelWindows = windowGroups.find((group) => group.key === defaultGroupKey)?.windows ?? [];
   const { session: primarySessionWindow, weekly: primaryWeeklyWindow } =
-    findSessionAndWeeklyWindows(activeModelGroup?.windows ?? []);
+    findSessionAndWeeklyWindows(
+      activeProvider && protectionTone !== "off"
+        ? modelWindows.filter((window) =>
+            quotaWindowMatchesModel(activeProvider, window, selectedModel),
+          )
+        : modelWindows,
+    );
+  const sessionMark =
+    primarySessionWindow && protectionMark(protection, primarySessionWindow.id, m);
+  const weeklyMark = primaryWeeklyWindow && protectionMark(protection, primaryWeeklyWindow.id, m);
+  const customSessionLabel =
+    primarySessionWindow &&
+    primarySessionWindow.kind !== "session" &&
+    !/5h|5-hour/i.test(primarySessionWindow.label)
+      ? splitWindowGroup(primarySessionWindow).shortLabel
+      : null;
 
   const primary5hRemaining =
-    primarySessionWindow !== null ? remainingPercent(primarySessionWindow) : null;
+    primarySessionWindow !== null && sessionMark?.tone !== "unknown"
+      ? remainingPercent(primarySessionWindow)
+      : null;
   const primaryWeeklyRemaining =
-    primaryWeeklyWindow !== null ? remainingPercent(primaryWeeklyWindow) : null;
+    primaryWeeklyWindow !== null && weeklyMark?.tone !== "unknown"
+      ? remainingPercent(primaryWeeklyWindow)
+      : null;
 
   const formatResetCountdown = (window: ServerProviderUsageWindow | null): string | null => {
     if (!window?.resetsAt) return null;
@@ -264,6 +460,17 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
 
   const sessionCountdown = formatResetCountdown(primarySessionWindow);
   const weeklyCountdown = formatResetCountdown(primaryWeeklyWindow);
+  const { session: poolSessionWindow, weekly: poolWeeklyWindow } = findSessionAndWeeklyWindows(
+    currentGroup?.windows ?? [],
+  );
+  const poolSessionCountdown = formatResetCountdown(poolSessionWindow);
+  const poolWeeklyCountdown = formatResetCountdown(poolWeeklyWindow);
+  const sessionPoolLabel =
+    poolSessionWindow &&
+    poolSessionWindow.kind !== "session" &&
+    !/5h|5-hour/i.test(poolSessionWindow.label)
+      ? splitWindowGroup(poolSessionWindow).shortLabel
+      : gt`5h`;
 
   const maxTokens =
     contextWindow?.maxTokens != null && contextWindow.maxTokens > 0
@@ -282,15 +489,7 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
 
   const hasContextData = contextWindow !== null && usedTokens > 0;
   const hasQuotaData = primary5hRemaining !== null || primaryWeeklyRemaining !== null;
-  if (!hasContextData && !hasQuotaData) return null;
-
-  const vialFillPct = Math.max(usedPct > 0 ? 6 : 0, Math.min(100, usedPct));
-  const vialGradient =
-    usedPct >= 90
-      ? "linear-gradient(180deg, rgba(248,113,113,0.92) 0%, rgba(220,38,38,0.96) 100%)"
-      : usedPct >= 70
-        ? "linear-gradient(180deg, rgba(251,191,36,0.92) 0%, rgba(217,119,6,0.96) 100%)"
-        : "linear-gradient(180deg, rgba(96,165,250,0.92) 0%, rgba(37,99,235,0.96) 100%)";
+  if (!hasContextData && !hasQuotaData && protectionTone === "off") return null;
 
   const cachedTokens =
     contextWindow?.lastCachedInputTokens ?? contextWindow?.cachedInputTokens ?? 0;
@@ -304,13 +503,37 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
   const outSegPct = Math.max(0, usedPct - cachedSegPct - freshInSegPct);
 
   const handleRefreshCurrentAccount = () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    void refreshProviders({
-      environmentId,
-      input: { instanceId: selectedInstanceId, limitsOnly: true, fresh: true },
-    }).then(() => {
-      setRefreshing(false);
+    if (!canRefresh || !activeProvider || refreshingRef.current === accountKey) return;
+    const targetKey = accountKey;
+    refreshingRef.current = targetKey;
+    setRefreshingKey(targetKey);
+    setRefreshError((current) => (current?.key === targetKey ? null : current));
+    void awaitRefreshWithMinimumSpin(
+      refreshProviders({
+        environmentId,
+        input: { instanceId: selectedInstanceId, limitsOnly: true, fresh: true },
+      }),
+      {
+        registerTimer: (timer) => {
+          const timers = refreshTimersRef.current ?? new Set<ReturnType<typeof setTimeout>>();
+          refreshTimersRef.current = timers;
+          timers.add(timer);
+          return () => {
+            timers.delete(timer);
+          };
+        },
+      },
+    ).then((refreshResult) => {
+      if (refreshingRef.current === targetKey) {
+        refreshingRef.current = null;
+      }
+      setRefreshingKey((current) => (current === targetKey ? null : current));
+      if (
+        refreshResult.status === "rejected" ||
+        (refreshResult.status === "fulfilled" && refreshResult.value._tag === "Failure")
+      ) {
+        setRefreshError({ key: targetKey, message: gt`Refresh failed` });
+      }
     });
   };
 
@@ -319,128 +542,150 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
-        if (!nextOpen) setManualGroupKey(null);
+        setRefreshError(null);
+        if (!nextOpen) {
+          setManualGroupKey(null);
+        }
       }}
     >
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            data-composer-context-prism-pill="true"
-            aria-label={gt`Context window and current account quota`}
-            className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-background/80 px-2.5 text-xs text-muted-foreground tabular-nums outline-none transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-accent/80 data-popup-open:text-foreground"
-          />
-        }
-      >
-        {primary5hRemaining !== null ? (
-          <span className="inline-flex items-center gap-1">
-            <span className="text-muted-foreground">5h</span>
-            <span className={cn("font-semibold", quotaToneText(primary5hRemaining))}>
-              {primary5hRemaining}%
+      <ProtectionTooltip text={hint}>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              data-composer-context-prism-pill="true"
+              aria-label={gt`Context window and current account quota`}
+              aria-description={hint}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-background/80 px-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums @max-[23rem]/composer-footer:px-1.5 outline-none transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-accent/80 data-popup-open:text-foreground"
+            />
+          }
+        >
+          {protectionTone !== "off" && (
+            <ProtectionIcon tone={protectionTone} className="size-3.5" />
+          )}
+          {hasQuotaData ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 text-end",
+                primary5hRemaining !== null &&
+                  primaryWeeklyRemaining !== null &&
+                  "@max-[27rem]/composer-footer:inline-grid @max-[27rem]/composer-footer:grid-cols-[max-content_max-content] @max-[27rem]/composer-footer:gap-y-0 @max-[27rem]/composer-footer:text-2xs @max-[27rem]/composer-footer:leading-3",
+              )}
+            >
+              {primary5hRemaining !== null ? (
+                <>
+                  <span className="max-w-14 truncate text-muted-foreground">
+                    {customSessionLabel ?? "5h"}
+                  </span>
+                  <span
+                    className={cn(
+                      "font-semibold",
+                      sessionMark?.textClass ?? quotaToneText(primary5hRemaining),
+                    )}
+                  >
+                    {primary5hRemaining}%
+                  </span>
+                </>
+              ) : null}
+              {primary5hRemaining !== null && primaryWeeklyRemaining !== null ? (
+                <span
+                  aria-hidden="true"
+                  className="text-muted-foreground/45 @max-[27rem]/composer-footer:hidden"
+                >
+                  ·
+                </span>
+              ) : null}
+              {primaryWeeklyRemaining !== null ? (
+                <>
+                  <span className="text-muted-foreground">
+                    <T>7d</T>
+                  </span>
+                  <span
+                    className={cn(
+                      "font-semibold",
+                      weeklyMark?.textClass ?? quotaToneText(primaryWeeklyRemaining),
+                    )}
+                  >
+                    {primaryWeeklyRemaining}%
+                  </span>
+                </>
+              ) : null}
             </span>
-          </span>
-        ) : null}
-        {primary5hRemaining !== null && primaryWeeklyRemaining !== null ? (
-          <span aria-hidden="true" className="text-muted-foreground/45">
-            ·
-          </span>
-        ) : null}
-        {primaryWeeklyRemaining !== null ? (
-          <span className="inline-flex items-center gap-1">
-            <span className="text-muted-foreground">
-              <T>7d</T>
+          ) : null}
+          {hasContextData && hasQuotaData ? (
+            <span
+              aria-hidden="true"
+              className="text-muted-foreground/45 @max-[27rem]/composer-footer:hidden"
+            >
+              ·
             </span>
-            <span className={cn("font-semibold", quotaToneText(primaryWeeklyRemaining))}>
-              {primaryWeeklyRemaining}%
+          ) : null}
+          {cacheHitRate !== null ? (
+            <span className="inline-flex items-center gap-1 @max-[44rem]/composer-footer:hidden">
+              {!hasContextData && hasQuotaData ? (
+                <span aria-hidden="true" className="me-0.5 text-muted-foreground/45">
+                  ·
+                </span>
+              ) : null}
+              <span>
+                <T>Cache</T>
+              </span>
+              <span className="font-medium text-foreground/90">{cacheHitRate.toFixed(1)}%</span>
+              {hasContextData ? (
+                <span aria-hidden="true" className="ms-0.5 text-muted-foreground/45">
+                  ·
+                </span>
+              ) : null}
             </span>
-          </span>
-        ) : null}
-        {(primary5hRemaining !== null || primaryWeeklyRemaining !== null) &&
-        cacheHitRate !== null ? (
-          <span aria-hidden="true" className="text-muted-foreground/45">
-            ·
-          </span>
-        ) : null}
-        {cacheHitRate !== null ? (
-          <span className="inline-flex items-center gap-1">
-            <span>
-              <T>Cache</T>
+          ) : null}
+          {hasContextData ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 font-medium text-foreground/90",
+                hasQuotaData && protectionTone !== "off" && "@max-[18rem]/composer-footer:hidden",
+              )}
+            >
+              <ContextRing percent={usedPct} />
+              <span className="@max-[22rem]/composer-footer:hidden">
+                {maxTokens !== null
+                  ? `${usedPct}%`
+                  : formatContextWindowTokens(usedTokens, formattingLocale)}
+              </span>
             </span>
-            <span className="font-medium text-foreground/90">{cacheHitRate.toFixed(1)}%</span>
-          </span>
-        ) : null}
-        {(primary5hRemaining !== null ||
-          primaryWeeklyRemaining !== null ||
-          cacheHitRate !== null) &&
-        hasContextData ? (
-          <span aria-hidden="true" className="text-muted-foreground/45">
-            ·
-          </span>
-        ) : null}
-        {hasContextData ? (
-          <span className="inline-flex items-center gap-1 font-medium text-foreground/90">
-            <ContextRing percent={usedPct} />
-            <span>
-              {maxTokens !== null
-                ? `${usedPct}%`
-                : formatContextWindowTokens(usedTokens, formattingLocale)}
-            </span>
-          </span>
-        ) : null}
-      </PopoverTrigger>
+          ) : null}
+        </PopoverTrigger>
+      </ProtectionTooltip>
       <PopoverPopup side="top" align="end" sideOffset={10} padding="none">
         <div
           data-composer-context-prism-card="true"
-          className="flex w-[372px] max-w-[calc(100vw-2rem)] gap-3.5 p-3.5 text-xs"
+          className="flex w-[412px] max-w-[calc(100vw-2rem)] gap-3.5 p-3.5 text-xs max-[410px]:flex-col"
         >
-          {/* Left column: Context Vial */}
-          <div className="flex w-20 shrink-0 flex-col items-center justify-between rounded-xl border border-border/60 bg-muted/35 px-2 py-2.5">
-            <div className="flex w-full items-baseline justify-between">
-              <span className="text-3xs font-medium tracking-wide text-muted-foreground">CTX</span>
-              <span className="text-xs font-semibold text-foreground tabular-nums">
-                {maxTokens !== null ? `${usedPct}%` : "-"}
-              </span>
-            </div>
-
-            <div className="my-2 flex items-center gap-1.5">
-              <div className="relative h-32 w-8 overflow-hidden rounded-full border border-border/80 bg-background/80 shadow-inner">
-                <div
-                  className="absolute inset-x-0.5 bottom-0.5 rounded-b-full transition-[height] duration-300"
-                  style={{
-                    height: `calc(${vialFillPct}% - 4px)`,
-                    background: vialGradient,
-                  }}
-                >
-                  {vialFillPct > 4 ? (
-                    <div className="h-1 w-full rounded-full bg-background/40" />
-                  ) : null}
-                </div>
-                <div className="pointer-events-none absolute inset-y-2 left-1.5 w-1 rounded-full bg-background/25" />
-              </div>
-              <div className="flex h-32 flex-col justify-between py-2 text-3xs text-muted-foreground/80 tabular-nums">
-                <span>
-                  {maxTokens !== null
-                    ? formatContextWindowTokens(Math.round(maxTokens * 0.75), formattingLocale)
-                    : "75%"}
-                </span>
-                <span>
-                  {maxTokens !== null
-                    ? formatContextWindowTokens(Math.round(maxTokens * 0.5), formattingLocale)
-                    : "50%"}
-                </span>
-                <span>
-                  {maxTokens !== null
-                    ? formatContextWindowTokens(Math.round(maxTokens * 0.25), formattingLocale)
-                    : "25%"}
-                </span>
-              </div>
-            </div>
-
-            <span className="truncate text-3xs text-muted-foreground tabular-nums">
-              {throughputTps !== null
-                ? `${throughputTps.toFixed(1)} tok/s`
-                : formatContextWindowTokens(usedTokens, formattingLocale)}
+          {/* Left column: 5h & Weekly Quota Pools */}
+          <div
+            data-quota-pools-panel="true"
+            className="flex w-32 shrink-0 flex-col justify-between gap-2 rounded-xl border border-border/60 bg-muted/35 p-2.5 max-[410px]:hidden"
+          >
+            <span className="truncate text-center text-3xs font-medium tracking-wide text-muted-foreground">
+              {gt`Quota pools`}
             </span>
+            <div className="grid flex-1 grid-cols-2 gap-2">
+              <QuotaPoolTank
+                pool="session"
+                mark={poolSessionWindow && protectionMark(protection, poolSessionWindow.id, m)}
+                label={sessionPoolLabel}
+                ariaLabel={sessionPoolLabel === gt`5h` ? gt`5h quota pool` : sessionPoolLabel}
+                window={poolSessionWindow}
+                countdown={poolSessionCountdown}
+              />
+              <QuotaPoolTank
+                pool="weekly"
+                mark={poolWeeklyWindow && protectionMark(protection, poolWeeklyWindow.id, m)}
+                label={gt`Weekly`}
+                ariaLabel={gt`Weekly quota pool`}
+                window={poolWeeklyWindow}
+                countdown={poolWeeklyCountdown}
+              />
+            </div>
           </div>
 
           {/* Right column: Current session & active account metrics */}
@@ -449,24 +694,53 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
               <span className="text-xs font-semibold text-foreground">
                 <T>Context window</T>
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex min-w-0 items-center gap-1">
                 <span className="max-w-28 truncate rounded-full bg-info/15 px-2 py-0.5 text-3xs font-medium text-info-foreground">
                   {accountDisplayName}
                 </span>
+                {protection && (
+                  <ProtectionTooltip text={hint ?? m(QUOTA_COPY.title)}>
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      aria-label={m(QUOTA_COPY.title)}
+                      onClick={() => {
+                        setOpen(false);
+                        setManualGroupKey(null);
+                        openQuotaProtection(
+                          environmentId,
+                          selectedInstanceId,
+                          protection.accountKey,
+                          protection.requests.length ? "requests" : "settings",
+                        );
+                      }}
+                    >
+                      <ProtectionIcon tone={protectionTone} className="size-3.5" />
+                    </Button>
+                  </ProtectionTooltip>
+                )}
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  disabled={refreshing}
+                  disabled={refreshing || !canRefresh || !activeProvider}
+                  aria-busy={refreshing || undefined}
                   aria-label={gt`Refresh current account quota`}
                   onClick={handleRefreshCurrentAccount}
                 >
-                  <RefreshCwIcon
-                    aria-hidden="true"
-                    className={cn("size-3", refreshing && "opacity-50")}
-                  />
+                  <RefreshIcon size="xs" refreshing={refreshing} />
                 </Button>
               </div>
             </div>
+            {protectionTone === "unknown" && (
+              <span role="status" className="text-3xs text-muted-foreground">
+                {m(QUOTA_COPY.unknown)}
+              </span>
+            )}
+            {currentRefreshError !== null ? (
+              <span role="status" className="text-3xs text-error-foreground">
+                {currentRefreshError}
+              </span>
+            ) : null}
 
             <div className="flex flex-col gap-1">
               <div className="flex items-baseline justify-between gap-2">
@@ -508,13 +782,13 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                 {modelDisplayName}
               </span>
 
-              <span className="text-muted-foreground">
-                <T>5h quota</T>
-              </span>
+              <span className="text-muted-foreground">{customSessionLabel ?? <T>5h quota</T>}</span>
               <span className="truncate text-right font-medium tabular-nums">
                 {primary5hRemaining !== null ? (
                   <>
-                    <span className={quotaToneText(primary5hRemaining)}>{primary5hRemaining}%</span>
+                    <span className={sessionMark?.textClass ?? quotaToneText(primary5hRemaining)}>
+                      {primary5hRemaining}%
+                    </span>
                     {sessionCountdown ? (
                       <span className="text-muted-foreground"> · {sessionCountdown}</span>
                     ) : null}
@@ -530,7 +804,9 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
               <span className="truncate text-right font-medium tabular-nums">
                 {primaryWeeklyRemaining !== null ? (
                   <>
-                    <span className={quotaToneText(primaryWeeklyRemaining)}>
+                    <span
+                      className={weeklyMark?.textClass ?? quotaToneText(primaryWeeklyRemaining)}
+                    >
                       {primaryWeeklyRemaining}%
                     </span>
                     {weeklyCountdown ? (
@@ -566,12 +842,12 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
             </div>
 
             {/* Active account quota breakdown (only this account's groups) */}
-            {windowGroups.length > 0 && currentGroup !== null ? (
+            {windowGroups.length > 0 ? (
               <div className="flex flex-col gap-1.5">
-                {windowGroups.length > 1 ? (
+                {windowGroups.length > 1 || !defaultGroupKey ? (
                   <div className="flex flex-wrap gap-1">
                     {windowGroups.map((group) => {
-                      const active = group.key === currentGroup.key;
+                      const active = group.key === currentGroup?.key;
                       return (
                         <button
                           key={group.key}
@@ -592,28 +868,48 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                 ) : null}
 
                 <div className="flex flex-col gap-1">
-                  {currentGroup.windows.map((window) => {
-                    const left = remainingPercent(window);
-                    const countdown = formatResetCountdown(window);
+                  {currentGroup?.windows.map((window) => {
+                    const mark = protectionMark(protection, window.id, m);
+                    const left = mark?.tone === "unknown" ? null : remainingPercent(window);
+                    const countdown = left === null ? null : formatResetCountdown(window);
                     const { shortLabel } = splitWindowGroup(window);
                     return (
-                      <div key={window.id} className="flex items-center gap-2 text-2xs">
-                        <span className="w-16 shrink-0 truncate text-muted-foreground">
-                          {shortLabel}
-                        </span>
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className={cn("h-full rounded-full", quotaToneBar(left))}
-                            style={{ width: `${left}%` }}
-                          />
+                      <ProtectionTooltip key={window.id} text={mark?.text}>
+                        <div className="flex items-center gap-2 text-2xs">
+                          <span className="w-16 shrink-0 truncate text-muted-foreground">
+                            {shortLabel}
+                          </span>
+                          <div className="relative h-1.5 flex-1 rounded-full bg-muted">
+                            {left !== null && (
+                              <div
+                                className={cn(
+                                  "h-full rounded-full",
+                                  mark?.barClass ?? quotaToneBar(left),
+                                )}
+                                style={{ width: `${left}%` }}
+                              />
+                            )}
+                            {mark && <ProtectionTick threshold={mark.threshold} />}
+                          </div>
+                          <span className="shrink-0 text-right tabular-nums">
+                            {left === null ? (
+                              "-"
+                            ) : (
+                              <span
+                                className={cn(
+                                  "font-medium",
+                                  mark?.textClass ?? quotaToneText(left),
+                                )}
+                              >
+                                {left}%
+                              </span>
+                            )}
+                            {countdown ? (
+                              <span className="text-muted-foreground"> · {countdown}</span>
+                            ) : null}
+                          </span>
                         </div>
-                        <span className="shrink-0 text-right tabular-nums">
-                          <span className={cn("font-medium", quotaToneText(left))}>{left}%</span>
-                          {countdown ? (
-                            <span className="text-muted-foreground"> · {countdown}</span>
-                          ) : null}
-                        </span>
-                      </div>
+                      </ProtectionTooltip>
                     );
                   })}
                 </div>

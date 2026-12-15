@@ -1,16 +1,26 @@
 import {
   isProviderNativeSubagentThread,
+  OrchestrationV2GetThreadProjectionError,
+  type OrchestrationV2GetSwarmInput,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2GetSwarmResult,
   OrchestrationV2GetNativeChildWorkError,
   type OrchestrationV2GetNativeChildWorkInput,
   type OrchestrationV2GetNativeChildWorkResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+import { readCodexSwarm } from "./CodexSwarm.ts";
 
 import * as ServerConfig from "../config.ts";
+import { readAntigravitySwarm } from "../provider/acp/AntigravitySwarm.ts";
 import { readAntigravityChildWork } from "../provider/acp/AntigravityChildWork.ts";
 import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -19,6 +29,9 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 export class NativeChildWorkQuery extends Context.Service<
   NativeChildWorkQuery,
   {
+    readonly getSwarm: (
+      input: OrchestrationV2GetSwarmInput,
+    ) => Effect.Effect<OrchestrationV2GetSwarmResult, OrchestrationV2GetThreadProjectionError>;
     readonly getNativeChildWork: (
       input: OrchestrationV2GetNativeChildWorkInput,
     ) => Effect.Effect<
@@ -28,9 +41,30 @@ export class NativeChildWorkQuery extends Context.Service<
   }
 >()("t3/orchestration-v2/NativeChildWorkQuery") {}
 
+type SwarmReadInput = {
+  run: OrchestrationV2Run;
+  attempt: OrchestrationV2RunAttempt;
+  provider: OrchestrationV2ProviderThread;
+  live: boolean;
+  revision: string | undefined;
+};
+type SwarmReader = (
+  input: SwarmReadInput,
+) => Effect.Effect<
+  OrchestrationV2GetSwarmResult,
+  Effect.Error<
+    ReturnType<
+      | typeof readCodexSwarm
+      | typeof readAntigravitySwarm
+      | typeof resolveAntigravityInstanceDirectories
+    >
+  >
+>;
+
 const NO_CHILDREN: OrchestrationV2GetNativeChildWorkResult = { children: [] };
 
 const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const digest = yield* Digest.Digest;
@@ -121,7 +155,89 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  return NativeChildWorkQuery.of({ getNativeChildWork });
+  const swarmReaders = new Map<string, SwarmReader>([
+    ["codex", ({ run, live, revision }) => readCodexSwarm(sql, run, live, revision)],
+    [
+      "antigravity",
+      Effect.fn("NativeChildWorkQuery.readAntigravity")(function* ({
+        run,
+        attempt,
+        provider,
+        live,
+        revision,
+      }: SwarmReadInput) {
+        // A rewind can move the provider thread to a different board. Use the original attempt.
+        const sessionId =
+          attempt.nativeThreadId ?? (live ? provider.nativeThreadRef?.nativeId : undefined);
+        if (!sessionId || sessionId.startsWith("pending:")) return { live };
+        const { profile } = yield* resolveAntigravityInstanceDirectories(
+          stateDir,
+          run.providerInstanceId,
+        ).pipe(
+          Effect.provideService(Digest.Digest, digest),
+          Effect.provideService(Path.Path, path),
+        );
+        return yield* readAntigravitySwarm(
+          profile,
+          sessionId,
+          {
+            live,
+            start: DateTime.toEpochMillis(run.startedAt ?? run.requestedAt),
+            end: run.completedAt ? DateTime.toEpochMillis(run.completedAt) : null,
+          },
+          revision,
+        );
+      }),
+    ],
+  ]);
+
+  const getSwarm = Effect.fn("NativeChildWorkQuery.getSwarm")(
+    function* (input: OrchestrationV2GetSwarmInput) {
+      const { threadId, runId } = input;
+      const { thread, runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+        runIds: [runId],
+      });
+      const run = runs.find((entry) => entry.id === runId && entry.threadId === threadId);
+      if (thread.deletedAt != null || !run || run.status === "rolled_back") return { live: false };
+      const live = !ThreadManagement.isTerminalRunStatus(run.status);
+      if (!run.activeAttemptId || !run.providerThreadId) return { live };
+      const { attempts, providerThreads } = yield* threads.getThreadRecords(
+        threadId,
+        ["attempts", "providerThreads"],
+        {
+          attemptIds: [run.activeAttemptId],
+          providerThreadIds: [run.providerThreadId],
+        },
+      );
+      const attempt = attempts.find(
+        (entry) => entry.id === run.activeAttemptId && entry.runId === run.id,
+      );
+      const provider = providerThreads.find((entry) => entry.id === run.providerThreadId);
+      if (!attempt || !provider) return { live };
+      if (
+        provider.providerInstanceId !== run.providerInstanceId ||
+        attempt.providerInstanceId !== run.providerInstanceId ||
+        attempt.providerThreadId !== provider.id
+      )
+        return { live: false };
+      const read = swarmReaders.get(provider.driver);
+      if (!read) return { live: false };
+      return yield* read({ run, attempt, provider, live, revision: input.revision });
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestrationV2GetThreadProjectionError({
+              threadId: input.threadId,
+              message: "Failed to load the swarm board.",
+              cause,
+            }),
+        ),
+      ),
+  );
+
+  return NativeChildWorkQuery.of({ getNativeChildWork, getSwarm });
 });
 
 export const layer = Layer.effect(NativeChildWorkQuery, make);

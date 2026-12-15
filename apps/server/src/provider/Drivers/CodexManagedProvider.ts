@@ -247,7 +247,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   // already wraps openSession in withAccess, so resolve without re-entering it.
   const models = snapshot.getSnapshot.pipe(Effect.map((value) => value.models));
   const orchestrationAdapter = yield* createCodexAdapterV2(input, {
-    onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+    captureUsageReporter: Effect.suspend(() => snapshot.captureUsageReporter),
     models,
     resolveRuntime: runtime.resolve,
   }).pipe(

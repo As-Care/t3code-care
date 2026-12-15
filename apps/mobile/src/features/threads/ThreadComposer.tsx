@@ -1,3 +1,4 @@
+import { ComposerQuota } from "../usage/QuotaProtection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -844,6 +845,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           </ComposerPopoverAnchor>
         ) : null}
 
+        <ComposerQuota
+          environmentId={props.environmentId}
+          threadId={props.selectedThread.id}
+          provider={selectedProviderStatus}
+          model={currentModelSelection.model}
+        />
         {selectedProviderStatus?.compatibilityAdvisory?.message &&
         (selectedProviderStatus.compatibilityAdvisory.status === "unsupported" ||
           selectedProviderStatus.compatibilityAdvisory.status === "broken") ? (

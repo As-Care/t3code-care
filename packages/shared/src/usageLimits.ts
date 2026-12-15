@@ -24,6 +24,65 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+export const antigravityQuotaPool = (id: string) => id.toLowerCase().replace(/-(5h|weekly)$/i, "");
+
+/** An unknown pool must never select the first visible model as a fallback. */
+export function quotaWindowMatchesModel(
+  provider: ServerProvider,
+  window: Pick<ServerProviderUsageWindow, "id">,
+  model: string,
+  catalog: readonly Pick<ServerProviderUsageWindow, "id">[] = provider.quotaProtection?.windows ??
+    provider.usageLimits?.windows ??
+    [],
+): boolean | undefined {
+  const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+  const source = provider.usageLimits?.windows.find((item) => item.id === window.id);
+  if (source?.modelIds && !source.modelIds.includes(model) && !source.modelIds.includes(slug))
+    return false;
+  if (source?.providerIds && !source.providerIds.includes(slug.split("/")[0] ?? "")) return false;
+  if (provider.driver === "cursor") {
+    const auto = /^(auto|default|grok|composer)/.test(slug);
+    if (window.id === "autoPercentUsed") return auto;
+    if (window.id === "apiPercentUsed") return !auto;
+  }
+  if (provider.driver === "opencode" && window.id.startsWith("go_"))
+    return slug.startsWith("opencode-go/");
+  if (
+    provider.driver === "codex" &&
+    window.id === "individual" &&
+    provider.usageLimits?.windows.some((w) => w.id === "primary" || w.id === "secondary")
+  )
+    return false;
+  if (window.id.startsWith("seven_day_") && !source?.modelIds) {
+    return slug
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/g, "_")
+      .includes(window.id.slice("seven_day_".length));
+  }
+  if (provider.driver !== "antigravity" || source?.modelIds) return true;
+  const id = slug.toLowerCase();
+  if (
+    provider.usageLimits?.windows.some(
+      (item) => item.modelIds?.includes(model) || item.modelIds?.includes(slug),
+    )
+  )
+    return false;
+  // A dedicated pool takes precedence over a family prefix, including when a partial
+  // report omitted its windows and only the saved policy still knows about it.
+  let pool = "";
+  for (const item of catalog) {
+    const key = antigravityQuotaPool(item.id);
+    if (key.length > pool.length && (id === key || id.startsWith(key + "-"))) pool = key;
+  }
+  if (pool) return antigravityQuotaPool(window.id) === pool;
+  if (
+    /^(claude|gpt)(-|$)/.test(id) &&
+    catalog.some((item) => antigravityQuotaPool(item.id) === "3p")
+  )
+    return antigravityQuotaPool(window.id) === "3p";
+  return undefined;
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,

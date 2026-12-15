@@ -10,6 +10,8 @@ import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { markCodexSwarmRun } from "@t3tools/shared/swarmMessage";
+import { recordSwarmActivity, recordSwarmMessage } from "./CodexSwarm.ts";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
@@ -1185,6 +1187,7 @@ function preserveRunRecordedFields(
   if (current === undefined) return next;
   return {
     ...next,
+    ...(current.hasSwarm ? { hasSwarm: true } : {}),
     ...(next.delegatedCompletion === undefined && current.delegatedCompletion !== undefined
       ? { delegatedCompletion: current.delegatedCompletion }
       : {}),
@@ -1349,6 +1352,7 @@ export function applyToProjection(
     case "subagent.updated":
       return {
         ...base,
+        runs: markCodexSwarmRun(base.runs, event.payload),
         subagents: upsertById(
           base.subagents,
           preserveCompletionDelivery(
@@ -3052,7 +3056,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = ${keepRecordedRunOutput(
                   keepRecordedRunField(
                     keepRecordedRunField(
-                      keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
+                      keepRecordedRunField(
+                        keepRecordedRunField(sql`excluded.payload_json`, "$.hasSwarm"),
+                        "$.delegatedCompletion",
+                      ),
                       "$.restartCancelledBackgroundWork",
                     ),
                     "$.explicitQueue",
@@ -3182,6 +3189,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "subagent.updated": {
+              if (
+                event.payload.driver === "codex" &&
+                event.payload.childThreadId &&
+                !event.payload.remoteChild
+              ) {
+                yield* recordSwarmActivity(sql, event);
+              }
               const payloadJson = yield* encodeSubagentPayload(event.payload);
               const payload = parseEncodedPayload(payloadJson);
               yield* sql`
@@ -3505,6 +3519,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "message.updated": {
+              if (
+                event.payload.role === "user" &&
+                event.payload.createdBy === "agent" &&
+                event.payload.senderThreadId &&
+                !event.payload.linkedSender &&
+                !event.payload.streaming
+              ) {
+                yield* recordSwarmMessage(sql, event.payload);
+              }
               const payloadJson = yield* encodeMessagePayload(event.payload);
               const createdAt = yield* encodePayloadTimestamp(event.payload.createdAt);
               const updatedAt = yield* encodePayloadTimestamp(event.payload.updatedAt);

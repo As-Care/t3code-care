@@ -1,9 +1,11 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  type EnvironmentThreadShell,
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
+import { recentThreadUseTime } from "@t3tools/client-runtime/state/thread-search";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   filterVisibleThreadListThreads,
@@ -1071,6 +1073,35 @@ export function resolveScopedNewThreadProjectRef<
     memberAt(group.environmentId, group.id) ??
     null
   );
+}
+
+export function recentSidebarThreads(
+  threads: readonly EnvironmentThreadShell[],
+  delegatedUnderParent: ReadonlySet<string>,
+  promotingDraftKeys: readonly string[],
+  _opensVersion: number,
+) {
+  const recent: { key: string; thread: EnvironmentThreadShell; timestamp: number }[] = [];
+  const excluded = new Set(promotingDraftKeys);
+  const visible = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
+  for (const thread of visible) {
+    if (thread.deletedAt != null) continue;
+    const timestamp = recentThreadUseTime(thread);
+    if (!timestamp || (recent.length === 10 && recent[9]!.timestamp > timestamp)) continue;
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    if (excluded.has(key)) continue;
+    const existing = recent.findIndex((row) => row.key === key);
+    if (existing >= 0) {
+      if (recent[existing]!.timestamp >= timestamp) continue;
+      recent.splice(existing, 1);
+    }
+    const index = recent.findIndex(
+      (row) => row.timestamp < timestamp || (row.timestamp === timestamp && key < row.key),
+    );
+    recent.splice(index < 0 ? recent.length : index, 0, { key, thread, timestamp });
+    if (recent.length > 10) recent.pop();
+  }
+  return recent;
 }
 
 export function orderItemsByPreferredIds<TItem, TId>(input: {

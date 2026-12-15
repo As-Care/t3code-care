@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import {
   isProviderAvailable,
@@ -16,6 +17,7 @@ import { TextGenerationError } from "@t3tools/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { QuotaProtection } from "../provider/QuotaProtection.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
@@ -74,6 +76,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  const quota = Option.getOrUndefined(yield* Effect.serviceOption(QuotaProtection));
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
@@ -83,12 +86,20 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
+    const invokeProtected = Effect.fnUntraced(function* (service: ProviderTextGeneration) {
+      if (quota && !(yield* quota.allowAuxiliary(selection))) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "Quota Protection blocked text generation for this account.",
+        });
+      }
+      return yield* invoke(service, selection);
+    });
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
-      return yield* invoke(
+      return yield* invokeProtected(
         TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-        selection,
       );
     }
     const instances = yield* registry.listInstances;
@@ -169,7 +180,7 @@ export const make = Effect.gen(function* () {
     return yield* installationGate.execute(
       selection.instanceId,
       resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection)),
+        Effect.flatMap(invokeProtected),
       ),
     );
   });

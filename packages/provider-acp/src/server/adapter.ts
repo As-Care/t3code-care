@@ -225,7 +225,8 @@ function mergeAcpAppContext(
 function sendPromptWhenIdle<A>(
   turn: { readonly interrupted: boolean; readonly finalized: boolean },
   prompt: () => Effect.Effect<A, EffectAcpErrors.AcpError>,
-  superseded: () => boolean = () => false,
+  superseded: () => boolean,
+  canRetry: Effect.Effect<boolean>,
 ): Effect.Effect<A, EffectAcpErrors.AcpError> {
   // A Stop or a prompt-steer can land during the wait, so both are rechecked before each resend.
   const stopped = () => turn.interrupted || turn.finalized || superseded();
@@ -235,9 +236,10 @@ function sendPromptWhenIdle<A>(
       (error) =>
         Effect.sleep(ACP_BUSY_PROMPT_RETRY_INTERVAL).pipe(
           Effect.andThen(
-            Effect.suspend(() =>
-              stopped() ? Effect.fail(error) : sendPromptWhenIdle(turn, prompt, superseded),
-            ),
+            Effect.gen(function* () {
+              if (stopped() || !(yield* canRetry) || stopped()) return yield* error;
+              return yield* sendPromptWhenIdle(turn, prompt, superseded, canRetry);
+            }),
           ),
         ),
     ),
@@ -11783,6 +11785,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           });
         });
 
+        const canRetryPrompt = Effect.fn("AcpAdapterV2.canRetryPrompt")(function* (
+          context: ActiveAcpTurn,
+          userSteer = false,
+        ) {
+          const allow = context.input.allowAutomaticContinuation;
+          if (!allow) return true;
+          const selection = (yield* Ref.get(activeSelection)) ?? context.input.modelSelection;
+          return yield* allow(selection, userSteer ? undefined : context.input.runId);
+        });
+
         /** Follows a turn's `session/prompt`; a prompt-steer's prompt supersedes the one before. */
         const followPrompt = (
           context: ActiveAcpTurn,
@@ -11917,34 +11929,35 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     !context.outcomeResumed
                   ) {
                     context.outcomeResumed = true;
-                    yield* reportProviderRetry({
-                      sessionId: context.nativeThreadId,
-                      failure: hiddenFailure.failure,
-                    });
-                    yield* steerWithPrompt(
-                      {
-                        threadId: context.input.threadId,
-                        runId: context.input.runId,
-                        providerThread: context.input.providerThread,
-                        providerTurnId: context.providerTurnId,
-                        message: { ...context.input.message, text: resumeWith, attachments: [] },
-                      },
-                      false,
-                    ).pipe(
-                      Effect.catchCause(() =>
-                        runRuntimeCallbackAtGeneration(
-                          settle.generation,
-                          Effect.gen(function* () {
-                            if (context.finalized || context.interrupted) return;
-                            yield* requireRuntimeRestart;
-                            yield* terminalizeOpenForegroundTools(context, "failed");
-                            yield* finalizeTurn(context, "failed", hiddenFailure.failure, {
-                              childTurnsContinue: hasSurvivingBackgroundWork(context),
-                              threadDisposition: hiddenFailure.threadDisposition,
-                            });
-                          }),
-                        ),
-                      ),
+                    const failAttempt = runRuntimeCallbackAtGeneration(
+                      settle.generation,
+                      Effect.gen(function* () {
+                        if (context.finalized || context.interrupted || superseded()) return;
+                        yield* requireRuntimeRestart;
+                        yield* terminalizeOpenForegroundTools(context, "failed");
+                        yield* finalizeTurn(context, "failed", hiddenFailure.failure, {
+                          childTurnsContinue: hasSurvivingBackgroundWork(context),
+                          threadDisposition: hiddenFailure.threadDisposition,
+                        });
+                      }),
+                    );
+                    // A quota refresh can take seconds. Keep the callback permit free for Stop
+                    // and user steers, then recheck the sequence under the dispatch permit.
+                    yield* Effect.gen(function* () {
+                      if (!(yield* canRetryPrompt(context))) return yield* failAttempt;
+                      if (context.finalized || context.interrupted || superseded()) return;
+                      yield* steerWithPrompt(
+                        {
+                          threadId: context.input.threadId,
+                          runId: context.input.runId,
+                          providerThread: context.input.providerThread,
+                          providerTurnId: context.providerTurnId,
+                          message: { ...context.input.message, text: resumeWith, attachments: [] },
+                        },
+                        { sequence, failure: hiddenFailure.failure },
+                      );
+                    }).pipe(
+                      Effect.catchCause(() => failAttempt),
                       Effect.forkIn(sessionScope),
                     );
                     return;
@@ -12584,6 +12597,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       context,
                       () => runtime.prompt({ prompt: promptParts!.prompt }, promptOptions),
                       superseded,
+                      canRetryPrompt(context),
                     )
                   : Deferred.succeed(context.promptDispatched, undefined).pipe(
                       Effect.andThen(compactSession.compact(runtime, requestedSessionId)),
@@ -12626,8 +12640,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
 
         const steerWithPrompt = Effect.fn("AcpAdapterV2.steerWithPrompt")(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2SteerInput,
-          trackSteer = true,
+          retry?: { readonly sequence: number; readonly failure: OrchestrationV2ProviderFailure },
         ) {
+          const trackSteer = retry === undefined;
           const isNativeSlashCommand = turnInput.message.text.trimStart().startsWith("/");
           const text = yield* providerMessageTextWithAttachmentPaths({
             text: turnInput.message.text,
@@ -12667,6 +12682,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 generation,
                 Effect.gen(function* () {
                   if (context.finalized || context.interrupted) return false;
+                  if (retry) {
+                    if (context.promptSequence !== retry.sequence) return false;
+                    yield* reportProviderRetry({
+                      sessionId: context.nativeThreadId,
+                      failure: retry.failure,
+                    });
+                  }
                   const compactionMarker = (yield* Ref.get(compactionMarkers)).get(
                     context.nativeThreadId,
                   );
@@ -12815,7 +12837,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                                 !context.interrupted &&
                                 !context.finalized &&
                                 !superseded(),
-                              () => runPromptAttempt({ prompt: steerPrompt }),
+                              (error) =>
+                                Effect.gen(function* () {
+                                  if (
+                                    !(yield* canRetryPrompt(context, trackSteer)) ||
+                                    context.interrupted ||
+                                    context.finalized ||
+                                    superseded()
+                                  )
+                                    return yield* error;
+                                  return yield* runPromptAttempt({ prompt: steerPrompt });
+                                }),
                             ),
                             Effect.tapError(() =>
                               trackedSteer !== undefined
@@ -12844,6 +12876,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                             ),
                           ),
                         superseded,
+                        canRetryPrompt(context, trackSteer),
                       ).pipe(
                         Effect.tapError(() =>
                           trackSteer && context.steerBoundary !== undefined && superseded()

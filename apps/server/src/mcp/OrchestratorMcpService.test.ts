@@ -66,6 +66,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { QuotaProtection } from "../provider/QuotaProtection.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -2533,7 +2534,12 @@ describe("OrchestratorMcpService provider resolution", () => {
         completedAt: null,
       };
       let delegated = false;
+      let protectedTarget = true;
       const layerDependencies = Layer.mergeAll(
+        Layer.mock(QuotaProtection)({
+          allowAuxiliary: ({ instanceId, model }) =>
+            Effect.succeed(!protectedTarget || instanceId !== altInstanceId || model !== "gpt-5.4"),
+        }),
         NodeServices.layer,
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -2596,12 +2602,18 @@ describe("OrchestratorMcpService provider resolution", () => {
 
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        const result = yield* service.delegateTask(scope, {
+        const input = {
           task: "Summarize the diff.",
           target: { driverKind: ProviderDriverKind.make("codex") },
           mode: "async",
           clientRequestId: "delegate-driver-skip-disabled-1",
-        });
+        } as const;
+        const denied = yield* service.delegateTask(scope, input).pipe(Effect.flip);
+        assert.equal(denied.code, "provider_unavailable");
+        assert.include(denied.message, "Quota Protection");
+        assert.deepEqual(yield* Ref.get(dispatched), []);
+        protectedTarget = false;
+        const result = yield* service.delegateTask(scope, input);
         assert.equal(result.status, "running");
         const commands = yield* Ref.get(dispatched);
         assert.equal(commands.length, 1);

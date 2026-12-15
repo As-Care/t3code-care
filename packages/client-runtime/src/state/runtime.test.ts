@@ -2209,6 +2209,38 @@ describe("environment query lifecycle", () => {
     }),
   );
 
+  it.effect("waits for a slow request to finish before scheduling the next poll", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      let executions = 0;
+      const harness = yield* makeEnvironmentQueryHarness(
+        Effect.gen(function* () {
+          executions++;
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(finish);
+          return executions;
+        }),
+        { refreshIntervalMs: 2500, isFinal: (value) => value >= 2 },
+      );
+      const registry = yield* mountEnvironmentQuery(harness.atom);
+      const read = readEnvironmentQuery(registry, harness.atom);
+      yield* Deferred.await(started);
+      yield* Effect.yieldNow;
+      vi.advanceTimersByTime(3000);
+      yield* Effect.yieldNow;
+      expect(executions).toBe(1);
+      yield* Deferred.succeed(finish, undefined);
+      expect(yield* read).toBe(1);
+      vi.advanceTimersByTime(2500);
+      expect(yield* read).toBe(2);
+      vi.advanceTimersByTime(5000);
+      expect(executions).toBe(2);
+    }),
+  );
+
   it.effect("stops interval polling and reconnect refetches while unmounted", () =>
     Effect.gen(function* () {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

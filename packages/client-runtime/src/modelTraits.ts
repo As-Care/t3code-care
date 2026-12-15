@@ -1,4 +1,8 @@
-import type { ModelSelection, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProviderOptionChoice,
+  ProviderOptionDescriptor,
+} from "@t3tools/contracts";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
@@ -107,6 +111,13 @@ export function getTraitSelectChange(
   };
 }
 
+// Codex also reports Fast as "priority". Older providers only identify the tier by name.
+export function serviceTierSpeed(option: ProviderOptionChoice): "fast" | "ultrafast" | null {
+  if (option.id === "ultrafast" || option.label === "Ultrafast") return "ultrafast";
+  if (option.id === "fast" || option.id === "priority" || option.label === "Fast") return "fast";
+  return null;
+}
+
 export function buildTraitsTriggerDisplay(
   input: {
     descriptors: ReadonlyArray<ProviderOptionDescriptor>;
@@ -118,19 +129,20 @@ export function buildTraitsTriggerDisplay(
   resolve: M = mFallback,
 ): {
   label: string;
-  /** "Fast" or "Ultrafast" when a speed option is on. */
-  speedLabel: string | null;
+  speedIcon: "fast" | "ultrafast" | null;
   ultracode: boolean;
 } {
-  let fastModeFallbackLabel: string | null = null;
-  let speedLabel: string | null = null;
+  let speedText: string | null = null;
+  let speedIcon: "fast" | "ultrafast" | null = null;
   let reasoningLabelIndex = -1;
   let ultracodeLabelIndex = -1;
   const labels: Array<string> = [];
   for (const descriptor of input.descriptors) {
     if (descriptor.id === "fastMode" && descriptor.type === "boolean") {
-      speedLabel = descriptor.currentValue === true ? "Fast" : null;
-      fastModeFallbackLabel = speedLabel ?? resolve(msg({ context: "model speed tier" })`Normal`);
+      speedIcon = descriptor.currentValue === true ? "fast" : null;
+      speedText = speedIcon
+        ? resolve(msg({ context: "model speed tier" })`Fast`)
+        : resolve(msg({ context: "model speed tier" })`Normal`);
       continue;
     }
     if (descriptor.id === "ultracode" && descriptor.type === "boolean") {
@@ -142,22 +154,11 @@ export function buildTraitsTriggerDisplay(
     }
     if (descriptor.id === "serviceTier" && descriptor.type === "select") {
       const currentValue = getProviderOptionCurrentValue(descriptor);
-      const fastTier = descriptor.options.find(({ label }) => label === "Fast");
-      const ultrafastTier = descriptor.options.find(({ label }) => label === "Ultrafast");
-      if (
-        ((fastTier || ultrafastTier) && currentValue === "default") ||
-        (fastTier && currentValue === fastTier.id) ||
-        (ultrafastTier && currentValue === ultrafastTier.id)
-      ) {
-        speedLabel =
-          ultrafastTier && currentValue === ultrafastTier.id
-            ? "Ultrafast"
-            : fastTier && currentValue === fastTier.id
-              ? "Fast"
-              : null;
-        fastModeFallbackLabel =
-          descriptor.options.find(({ id }) => id === currentValue)?.label ??
-          resolve(msg({ context: "model speed tier" })`Normal`);
+      const current = descriptor.options.find(({ id }) => id === currentValue);
+      const speed = current && serviceTierSpeed(current);
+      if (speed || (currentValue === "default" && descriptor.options.some(serviceTierSpeed))) {
+        speedIcon = speed ?? null;
+        speedText = current?.label ?? resolve(msg({ context: "model speed tier" })`Normal`);
         continue;
       }
     }
@@ -182,15 +183,15 @@ export function buildTraitsTriggerDisplay(
   }
 
   const ultracode = ultracodeLabelIndex >= 0;
-  if (labels.length === 0 && fastModeFallbackLabel !== null) {
-    return { label: fastModeFallbackLabel, speedLabel, ultracode };
+  if (labels.length === 0 && speedText !== null) {
+    return { label: speedText, speedIcon, ultracode };
   }
-  if (speedLabel) {
+  if (speedIcon && speedText) {
     if (reasoningLabelIndex >= 0) {
-      labels[reasoningLabelIndex] = `${labels[reasoningLabelIndex]} ${speedLabel}`;
+      labels[reasoningLabelIndex] = `${labels[reasoningLabelIndex]} ${speedText}`;
     } else {
-      labels.push(speedLabel);
+      labels.push(speedText);
     }
   }
-  return { label: labels.join(" · "), speedLabel, ultracode };
+  return { label: labels.join(" · "), speedIcon, ultracode };
 }

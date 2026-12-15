@@ -319,7 +319,10 @@ export function useComposerMenuItems({
         provider: selectedProvider,
         command,
         label: `/${command.name}`,
-        description: command.description ?? command.input?.hint ?? gt`Run provider command`,
+        description:
+          selectedProvider === "codex" && command.name === "swarm"
+            ? gt`Coordinate parallel work with subagents`
+            : (command.description ?? command.input?.hint ?? gt`Run provider command`),
       }));
       const query = composerTrigger.query.trim().toLowerCase();
       const skillItems = slashMenuSkills.map((skill) => ({

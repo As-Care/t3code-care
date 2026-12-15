@@ -190,7 +190,10 @@ export function buildComposerSlashCommandItems(
       type: "provider-slash-command",
       command,
       label: `/${command.name}`,
-      description: command.description ?? "",
+      description:
+        input.selectedProviderStatus?.driver === "codex" && command.name === "swarm"
+          ? resolve(msg("Coordinate parallel work with subagents"))
+          : (command.description ?? ""),
     });
   }
   return items;

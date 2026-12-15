@@ -216,6 +216,7 @@ import {
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
 } from "./provider.ts";
+import { SetQuotaProtectionInput, ResolveQuotaProtectionInput } from "./quotaProtection.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
   IssueCandidates,
@@ -624,6 +625,8 @@ export const WS_METHODS = {
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
+  serverSetQuotaProtection: "server.setQuotaProtection",
+  serverResolveQuotaProtection: "server.resolveQuotaProtection",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
@@ -2427,6 +2430,12 @@ const WsOrchestrationV2GetWorkflowScriptRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2GetSwarmRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getSwarm, {
+  payload: OrchestrationV2RpcSchemas.getSwarm.input,
+  success: OrchestrationV2RpcSchemas.getSwarm.output,
+  error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetNativeChildWorkRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getNativeChildWork,
   {
@@ -2713,6 +2722,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
+  Rpc.make(WS_METHODS.serverSetQuotaProtection, {
+    payload: SetQuotaProtectionInput,
+    success: Schema.Boolean,
+    error: EnvironmentAuthorizationError,
+  }),
+  Rpc.make(WS_METHODS.serverResolveQuotaProtection, {
+    payload: ResolveQuotaProtectionInput,
+    success: Schema.Boolean,
+    error: EnvironmentAuthorizationError,
+  }),
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,
   WsToolsAgentMcpServersRpc,
@@ -2950,6 +2969,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
+  WsOrchestrationV2GetSwarmRpc,
   WsOrchestrationV2StopWorkflowRpc,
   WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2GetTurnItemRpc,

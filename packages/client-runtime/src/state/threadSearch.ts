@@ -16,6 +16,7 @@ import {
   foldWords,
   messageSearchTokens,
   THREAD_OPEN_DEDUPE_MS,
+  threadRecentUse,
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
@@ -34,6 +35,29 @@ const sentThreadOpens = new Map<string, number>();
 const localThreadOpens = new Map<string, number>();
 let localThreadOpensVersion = 0;
 let lastOpenedThreadKey: string | null = null;
+const openListeners = new Set<() => void>();
+
+export const threadOpenHistory = {
+  subscribe(listener: () => void) {
+    openListeners.add(listener);
+    return () => {
+      openListeners.delete(listener);
+    };
+  },
+  getSnapshot: () => localThreadOpensVersion,
+};
+
+// The always-visible sidebar only needs timestamps, not search terms or pull requests.
+export function recentThreadUseTime(thread: ThreadSearchShell) {
+  return Math.max(
+    localThreadOpens.get(`${thread.environmentId}:${thread.id}`) ?? 0,
+    threadRecentUse({
+      title: thread.title,
+      activityAt: getThreadSortTimestamp(thread, "updated_at"),
+      opens: thread.opens ?? null,
+    }),
+  );
+}
 
 /**
  * Records that this client opened a thread, and says whether to send the open
@@ -44,6 +68,7 @@ export function claimThreadOpen(environmentId: EnvironmentId, threadId: string, 
   if (now > (localThreadOpens.get(key) ?? Number.NEGATIVE_INFINITY)) {
     localThreadOpens.set(key, now);
     localThreadOpensVersion += 1;
+    for (const listener of openListeners) listener();
   }
   if (
     key === lastOpenedThreadKey &&

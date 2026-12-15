@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../../state/server";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
@@ -19,6 +21,7 @@ export function ComposerUsageLimits({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const now = Date.parse(report.createdAt);
   const close = (
     <Pressable
@@ -57,6 +60,13 @@ export function ComposerUsageLimits({
               }
               detail={account.plan}
               limits={account.limits}
+              protection={
+                providers?.find(
+                  (provider) =>
+                    provider.instanceId === account.instanceId &&
+                    provider.auth.email === account.email,
+                )?.quotaProtection
+              }
               now={now}
               trailing={index === 0 ? close : undefined}
               footer={

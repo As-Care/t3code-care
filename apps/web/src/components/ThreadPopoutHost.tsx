@@ -32,6 +32,7 @@ import {
   type ThreadPopout,
 } from "../threadPopoutStore";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
+import { AccountsQuotaDialogHost } from "./sidebar/SidebarAccountsQuotaPopover";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -155,6 +156,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
         <OwnerWindowContext value={popout.window}>
           <PortalContainerContext value={popout.popups}>
             <ConfirmDialogHost />
+            <AccountsQuotaDialogHost />
             <SharedTooltipProvider>
               <ComposerHandleContext value={null}>
                 <ChatView

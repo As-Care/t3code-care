@@ -2,6 +2,8 @@ import { ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  completeProjectOrder,
+  legacyProjectCwdPreferenceKey,
   markThreadUnread,
   markThreadVisited,
   parsePersistedState,
@@ -49,6 +51,23 @@ describe("uiStateStore pure functions", () => {
     expect(markThreadUnread(next, threadId, null)).toBe(next);
   });
 
+  it("upgrades directory order once, preserves disconnected slots and appends new checkouts", () => {
+    const saved = ["remote:/one", legacyProjectCwdPreferenceKey("/two"), "local:/three"];
+    const members = ["/four", "/three", "/two"].map((workspaceRoot) => ({
+      workspaceRoot,
+      physicalProjectKey: `local:${workspaceRoot}`,
+    }));
+    const projectOrder = completeProjectOrder(saved, members);
+    expect(projectOrder).toEqual(["remote:/one", "local:/two", "local:/three", "local:/four"]);
+    const reloaded = parsePersistedState({ projectOrder });
+    expect(
+      completeProjectOrder(reloaded.projectOrder, [
+        ...members.reverse(),
+        { workspaceRoot: "/one", physicalProjectKey: "remote:/one" },
+      ]),
+    ).toEqual(projectOrder);
+  });
+
   it("moves grouped project members together", () => {
     const keyALocal = "env-local:proj-a";
     const keyARemote = "env-remote:proj-a";
@@ -59,6 +78,8 @@ describe("uiStateStore pure functions", () => {
     const next = reorderProjects(makeUiState(), currentOrder, [keyALocal, keyARemote], [keyC]);
 
     expect(next.projectOrder).toEqual([keyB, keyC, keyALocal, keyARemote]);
+    const afterGroup = reorderProjects(next, next.projectOrder, [keyB], [keyALocal, keyARemote]);
+    expect(afterGroup.projectOrder).toEqual([keyC, keyALocal, keyARemote, keyB]);
   });
 });
 

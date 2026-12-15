@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { forkParked } from "../serverActivation.ts";
+import { QuotaProtection } from "../provider/QuotaProtection.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   invalidatesBackgroundCompaction,
@@ -161,6 +162,7 @@ export const make = Effect.gen(function* () {
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const compactions = yield* BackgroundCompactions;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const quota = Option.getOrUndefined(yield* Effect.serviceOption(QuotaProtection));
   const enabled = settings.getSettings.pipe(
     Effect.map((current) => current.backgroundCompactionEnabled),
     Effect.orElseSucceed(() => false),
@@ -227,6 +229,11 @@ export const make = Effect.gen(function* () {
         usedTokensAtCut: input.usedTokens,
       };
       if (source.requiresUnpinnedHead && providerThread.nativeConversationHeadRef !== null) return;
+      if (quota && !(yield* quota.allowAuxiliary(run.modelSelection))) {
+        // Further token ticks from this attempt must not retry a blocked compaction.
+        input.failed.set(providerThread.id, input.runAttemptId);
+        return;
+      }
       if (!(yield* compactions.begin(input.start, source))) return;
       yield* Effect.logInfo("background compaction started", {
         threadId: input.threadId,

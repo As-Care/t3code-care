@@ -193,6 +193,30 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 300_000,
       idleTtlMs: 300_000,
     }),
+    swarm: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:swarm",
+      tag: ORCHESTRATION_V2_WS_METHODS.getSwarm,
+      idleTtlMs: 0,
+      staleTimeMs: 0,
+      refreshIntervalMs: 2500,
+      isFinal: (value) => !value.live,
+      execute: (input, _emit, previous) => {
+        const last = Option.getOrUndefined(previous);
+        return request(ORCHESTRATION_V2_WS_METHODS.getSwarm, {
+          ...input,
+          ...(last?.revision ? { revision: last.revision } : {}),
+        }).pipe(
+          Effect.map((result) =>
+            last?.board &&
+            result.revision !== undefined &&
+            result.revision === last.revision &&
+            !result.board
+              ? { ...result, board: last.board }
+              : result,
+          ),
+        );
+      },
+    }),
     // Mounted only while a subagent inspector is open; running children change between opens.
     nativeChildWork: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:native-child-work",

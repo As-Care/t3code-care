@@ -1,3 +1,4 @@
+import { quotaThreshold, QUOTA_COPY } from "@t3tools/client-runtime/state/quotaProtection";
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { environmentIdsKey, resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import * as Dialog from "../../components/ui/Dialog";
@@ -60,6 +61,7 @@ function useBarColor(driver: Driver): string | null {
 
 function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
+  readonly threshold?: number | undefined;
   readonly color: string | null;
   readonly now: number;
 }) {
@@ -145,6 +147,14 @@ function WindowRow(props: {
             style={{ left: tickX - 1 }}
           />
         ) : null}
+        {props.threshold === undefined ? null : (
+          <View
+            accessible
+            accessibilityLabel={m(QUOTA_COPY.threshold) + " " + props.threshold + "%"}
+            className="absolute top-0 bottom-0 w-0.5 rounded-full bg-danger-foreground"
+            style={{ left: `${usageLimitDisplayPercent(props.threshold, showUsed)}%` }}
+          />
+        )}
       </View>
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
@@ -189,6 +199,7 @@ export function AccountLimits(props: {
   readonly instanceLabel: string;
   readonly detail: string | undefined;
   readonly limits: ServerProvider["usageLimits"];
+  readonly protection?: ServerProvider["quotaProtection"];
   readonly now: number;
   readonly first: boolean;
   readonly dense?: boolean;
@@ -229,7 +240,13 @@ export function AccountLimits(props: {
       ) : (
         <View className="gap-3">
           {limits.windows.map((window) => (
-            <WindowRow key={window.id} window={window} color={color} now={now} />
+            <WindowRow
+              key={window.id}
+              window={window}
+              color={color}
+              now={now}
+              threshold={props.protection ? quotaThreshold(props.protection, window.id) : undefined}
+            />
           ))}
         </View>
       )}

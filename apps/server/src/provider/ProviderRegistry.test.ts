@@ -639,6 +639,11 @@ it.layer(
             input: { hint: "Objective, or pause, resume, clear" },
           },
           {
+            name: "swarm",
+            description: "Coordinate parallel work with subagents",
+            input: { hint: "Describe the task" },
+          },
+          {
             name: "feedback",
             description: "Send this thread and Codex logs to OpenAI",
             input: { hint: "Describe the issue (optional)" },
@@ -741,7 +746,7 @@ it.layer(
         assert.strictEqual(status.status, "error");
         assert.deepStrictEqual(
           status.slashCommands.map((command) => command.name),
-          ["compact", "goal", "feedback"],
+          ["compact", "goal", "swarm", "feedback"],
         );
       }),
     );
@@ -752,7 +757,7 @@ it.layer(
 
         assert.deepStrictEqual(
           status.slashCommands.map((command) => command.name),
-          ["compact", "goal", "feedback"],
+          ["compact", "goal", "swarm", "feedback"],
         );
       }),
     );
@@ -1939,6 +1944,24 @@ it.layer(
         assert.deepStrictEqual(
           ProviderRegistry.mergeProviderSnapshot(merged, restartProbe),
           merged,
+        );
+        const cached = { ...signedIn, auth: { ...signedIn.auth, email: "a@example.com" } };
+        const other = { ...restartProbe, auth: { ...restartProbe.auth, email: "b@example.com" } };
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(cached, other).auth,
+          other.auth,
+        );
+        const denied = {
+          ...restartProbe,
+          usageLimits: {
+            checkedAt: restartProbe.checkedAt,
+            windows: [],
+            needsUsageAccess: true as const,
+          },
+        };
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(cached, denied).auth,
+          denied.auth,
         );
       });
     });

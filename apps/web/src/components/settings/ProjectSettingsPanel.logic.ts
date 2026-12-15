@@ -28,17 +28,6 @@ export function scopeProjectSettingsGroup(
   return { ...group, ...representative, displayName, memberProjects: members };
 }
 
-export function projectGroupTitleNeedsUpdate(
-  members: ReadonlyArray<Pick<Project, "title" | "hasCustomTitle">>,
-  nextTitle: string,
-  wasEdited: boolean,
-): boolean {
-  return (
-    wasEdited &&
-    members.some((member) => member.title !== nextTitle || member.hasCustomTitle !== true)
-  );
-}
-
 export function defaultProjectIcon(project: Pick<Project, "isScratch">) {
   return { faviconPath: null, projectIcon: project.isScratch ? SCRATCH_PROJECT_ICON : null };
 }

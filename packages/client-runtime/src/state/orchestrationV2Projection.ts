@@ -1,3 +1,4 @@
+import { markCodexSwarmRun } from "@t3tools/shared/swarmMessage";
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
 import {
   applyOrchestrationV2ThreadVisit,
@@ -376,7 +377,13 @@ export function applyOrchestrationV2ProjectionEvent(
         event.payload.output === undefined && known?.output !== undefined
           ? { ...event.payload, output: known.output }
           : event.payload;
-      const next = { ...base, runs: upsertEntity(base.runs, run) };
+      const next = {
+        ...base,
+        runs: upsertEntity(
+          base.runs,
+          known?.hasSwarm && !run.hasSwarm ? { ...run, hasSwarm: true as const } : run,
+        ),
+      };
       const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
       const wasQueued = known?.status === "queued";
       return wasQueued && event.payload.status !== "queued"
@@ -409,9 +416,10 @@ export function applyOrchestrationV2ProjectionEvent(
     }
     case "node.updated":
       return { ...base, nodes: upsertEntity(base.nodes, event.payload) };
-    case "subagent.updated":
+    case "subagent.updated": {
       return {
         ...base,
+        runs: markCodexSwarmRun(base.runs, event.payload),
         subagents: upsertEntity(
           base.subagents,
           restoreSubagentBodies(
@@ -420,6 +428,7 @@ export function applyOrchestrationV2ProjectionEvent(
           ),
         ),
       };
+    }
     // Session lifecycle is not activity, as on the server.
     case "provider-session.attached":
     case "provider-session.updated":

@@ -320,7 +320,10 @@ function slashItems(input: {
         type: "provider-slash-command",
         command,
         label: `/${command.name}`,
-        description: command.description ?? "",
+        description:
+          input.provider.driver === "codex" && command.name === "swarm"
+            ? resolve(msg("Coordinate parallel work with subagents"))
+            : (command.description ?? ""),
       });
     }
   }

@@ -25,6 +25,7 @@ function createHandoffRunsProjector() {
       signature = nextSignature;
       value = runs.map((run) => ({
         id: run.id,
+        ...(run.hasSwarm ? { hasSwarm: true as const, userMessageId: run.userMessageId } : {}),
         ordinal: run.ordinal,
         providerInstanceId: run.providerInstanceId,
         modelSelection: run.modelSelection,

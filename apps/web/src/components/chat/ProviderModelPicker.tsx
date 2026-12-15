@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { CircleAlertIcon } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
@@ -108,7 +109,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   disabled?: boolean;
   terminalOpen?: boolean;
   open?: boolean;
-  popupAlign?: "start" | "end";
   triggerClassName?: string;
   triggerLabel?: string;
   triggerAriaLabel?: string;
@@ -464,9 +464,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           )}
           {props.triggerSuffix}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
-            <Badge variant="outline" size="sm">
-              <T context="badge on a model that cannot be selected">Unavailable</T>
-            </Badge>
+            <>
+              <span className="contents @max-[14rem]/composer-model:hidden">
+                <Badge variant="outline" size="sm">
+                  <T context="badge on a model that cannot be selected">Unavailable</T>
+                </Badge>
+              </span>
+              <CircleAlertIcon
+                aria-hidden
+                className="absolute -end-0.5 -top-0.5 hidden size-3 rounded-full bg-background text-warning-foreground @max-[14rem]/composer-model:block"
+              />
+            </>
           ) : null}
         </span>
       </PopoverTrigger>
@@ -481,7 +489,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           };
         }}
         initialFocus={isCoarsePointer ? popupRef : searchInputRef}
-        align={props.popupAlign ?? "start"}
+        align={props.isComposerOwned ? "center" : "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
         {...(docked

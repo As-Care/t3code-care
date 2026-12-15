@@ -80,6 +80,16 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
     ).toEqual([{ name: "compact" }]);
   });
 
+  it("keeps the Codex swarm command independent of a same-named skill", () => {
+    const command = { name: "swarm" };
+    const skill = { name: "swarm", path: "/swarm/SKILL.md", enabled: true };
+    for (const showSkills of [true, false]) {
+      expect(
+        getProviderSlashCommandsForSlashMenu([command], [skill], provider.driver, showSkills),
+      ).toEqual([command]);
+    }
+  });
+
   it("prefers a matching native Antigravity command and keeps the skill as a fallback", () => {
     const driver = ProviderDriverKind.make("antigravity");
     const skill = { name: "review", path: "/review/SKILL.md", enabled: true };

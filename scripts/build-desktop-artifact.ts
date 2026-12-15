@@ -185,6 +185,7 @@ interface BuildCliInput {
   readonly skipBuild: Option.Option<boolean>;
   readonly keepStage: Option.Option<boolean>;
   readonly signed: Option.Option<boolean>;
+  readonly notaryProfile: Option.Option<string>;
   readonly verbose: Option.Option<boolean>;
   readonly mockUpdates: Option.Option<boolean>;
   readonly mockUpdateServerPort: Option.Option<number>;
@@ -956,6 +957,7 @@ interface ResolvedBuildOptions {
   readonly skipBuild: boolean;
   readonly keepStage: boolean;
   readonly signed: boolean;
+  readonly notaryProfile: string | undefined;
   readonly verbose: boolean;
   readonly mockUpdates: boolean;
   readonly mockUpdateServerPort: number | undefined;
@@ -1383,10 +1385,7 @@ export function renderMacPasskeyEntitlements(
     <true/>`
     : "";
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-  <dict>
+  return renderMacEntitlements(`
     <key>com.apple.application-identifier</key>
     <string>${escapeXml(`${configuration.teamId}.${configuration.appId}`)}</string>
     <key>com.apple.developer.team-identifier</key>
@@ -1394,7 +1393,14 @@ export function renderMacPasskeyEntitlements(
     <key>com.apple.developer.associated-domains</key>
     <array>
 ${associatedDomains}
-    </array>${keychainAccessGroups}${browserPasskeys}
+    </array>${keychainAccessGroups}${browserPasskeys}`);
+}
+
+export function renderMacEntitlements(passkeyEntries = ""): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>${passkeyEntries}
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
@@ -1791,6 +1797,7 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
     skipBuild,
     keepStage,
     signed,
+    notaryProfile: Option.getOrUndefined(input.notaryProfile)?.trim(),
     verbose,
     mockUpdates,
     mockUpdateServerPort,
@@ -2842,15 +2849,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   signed: boolean,
   mockUpdates: boolean,
   mockUpdateServerPort: number | undefined,
-  macPasskeySigning:
-    | {
-        readonly entitlementsPath: string;
-        readonly provisioningProfilePath: string;
-      }
+  macSigning:
+    | { readonly entitlementsPath: string; readonly provisioningProfilePath: string }
+    | { readonly entitlementsPath: string; readonly identity: string }
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
 ) {
+  const identity = macSigning && "identity" in macSigning ? macSigning.identity : undefined;
+  const standaloneDmg = identity !== undefined && target === "dmg";
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
@@ -2862,7 +2869,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     electronFuses: {
       enableNodeCliInspectArguments: false,
       // Nothing signs an unsigned macOS build after the flip, which voids its ad hoc signature.
-      resetAdHocDarwinSignature: platform === "mac" && !signed,
+      resetAdHocDarwinSignature: platform === "mac" && !signed && !macSigning,
     },
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
@@ -2899,7 +2906,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
+  if (!standaloneDmg && !isDesktopPreviewVersion(version)) {
     const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
@@ -2917,7 +2924,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.mac = {
-      target: target === "dmg" ? [target, "zip"] : [target],
+      target: target === "dmg" && !standaloneDmg ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
       extendInfo: {
@@ -2963,11 +2970,18 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
-      ...(macPasskeySigning
+      ...(signed || identity ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      ...(macSigning ? { entitlements: macSigning.entitlementsPath } : {}),
+      ...(macSigning && "provisioningProfilePath" in macSigning
+        ? { provisioningProfile: macSigning.provisioningProfilePath }
+        : {}),
+      ...(identity
         ? {
-            entitlements: macPasskeySigning.entitlementsPath,
-            provisioningProfile: macPasskeySigning.provisioningProfilePath,
+            identity,
+            forceCodeSigning: true,
+            // The standalone flow notarizes the outer disk image once it has been signed.
+            notarize: false,
+            ...(standaloneDmg ? {} : { timestamp: "none" }),
           }
         : {}),
     };
@@ -2975,6 +2989,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 
   if (platform === "mac" && target === "dmg") {
     buildConfig.dmg = {
+      // Stapling changes the file after electron-builder would have hashed it for updates.
+      ...(standaloneDmg ? { sign: true, writeUpdateInfo: false } : {}),
       // Finder caches DMG backgrounds by volume name; give each installer its own.
       title: `${resolveDesktopProductName(version)} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
@@ -3649,28 +3665,50 @@ export class MacPackagedAppMissingError extends Schema.TaggedError<MacPackagedAp
 }
 
 export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
-  function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
+  function* (input: {
+    readonly stageDistDir: string;
+    readonly verbose?: boolean;
+    readonly identity?: string;
+    readonly skipRuntimeCheck?: boolean;
+  }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const asarPaths: string[] = [];
+    const appPaths: string[] = [];
     for (const entry of yield* fs.readDirectory(input.stageDistDir)) {
       if (!entry.startsWith("mac")) continue;
       const outputDir = path.join(input.stageDistDir, entry);
       const apps = yield* fs.readDirectory(outputDir).pipe(Effect.orElseSucceed(() => []));
       for (const app of apps) {
         if (app.endsWith(".app")) {
-          asarPaths.push(path.join(outputDir, app, "Contents/Resources/app.asar"));
+          appPaths.push(path.join(outputDir, app));
         }
       }
     }
-    if (asarPaths.length === 0) {
+    if (appPaths.length === 0) {
       return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
     }
-    for (const asarPath of asarPaths) {
-      yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+    for (const app of appPaths) {
+      if (input.identity) {
+        yield* runCommand(
+          ChildProcess.make("/usr/bin/codesign", [
+            "--verify",
+            "--strict",
+            "--deep",
+            `-R=identifier "${DESKTOP_APP_ID}" and certificate leaf = H"${input.identity}"`,
+            app,
+          ]),
+          { label: "Verify the app signer", verbose: false },
+        );
+      }
+      if (!input.skipRuntimeCheck) {
+        yield* verifyPackagedBundleIsSelfContained({
+          asarPath: path.join(app, "Contents/Resources/app.asar"),
+          verbose: input.verbose ?? false,
+        });
+      }
     }
     yield* Effect.log(
-      `[desktop-artifact] Validated macOS payload (${String(asarPaths.length)} app bundle(s)).`,
+      `[desktop-artifact] Validated macOS payload (${String(appPaths.length)} app bundle(s)).`,
     );
   },
 );
@@ -3813,6 +3851,112 @@ export const validateLinuxPackagedPayload = Effect.fn(
   );
 });
 
+export class MacSigningError extends Schema.TaggedError<MacSigningError>()("MacSigningError", {
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+export const localMacSigningIdentity = Effect.fn("localMacSigningIdentity")(function* (
+  options: Pick<ResolvedBuildOptions, "platform" | "signed" | "target" | "notaryProfile">,
+  configured: string | undefined,
+) {
+  const { platform, signed, target, notaryProfile } = options;
+  const standalone = notaryProfile !== undefined;
+  if (standalone && (!notaryProfile || platform !== "mac" || target !== "dmg" || signed)) {
+    return yield* new MacSigningError({
+      reason: "--notary-profile requires --platform mac --target dmg without --signed.",
+    });
+  }
+  if (!standalone && (platform !== "mac" || signed || target !== "dir" || configured === undefined))
+    return undefined;
+
+  const identity = configured?.trim().toUpperCase();
+  if (!identity || !/^[A-F0-9]{40}$/u.test(identity)) {
+    return yield* new MacSigningError({
+      reason:
+        "Set T3CODE_MACOS_LOCAL_SIGN_IDENTITY to the 40-digit fingerprint from security find-identity -v -p codesigning.",
+    });
+  }
+  const identities = yield* spawnAndCollectOutput(
+    ChildProcess.make("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"]),
+  );
+  const certificate = identities.stdout.split("\n").find((line) => line.includes(` ${identity} "`));
+  if (
+    identities.exitCode !== 0 ||
+    !certificate ||
+    (standalone && !certificate.includes('"Developer ID Application:'))
+  ) {
+    return yield* new MacSigningError({
+      reason: standalone
+        ? "The configured fingerprint must match a valid Developer ID Application identity in the keychain."
+        : "The configured code signing identity is missing or invalid in the keychain.",
+    });
+  }
+  return identity;
+}, Effect.scoped);
+
+const decodeNotaryResult = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ id: Schema.String, status: Schema.String })),
+);
+
+export const notarizeStandaloneDmg = Effect.fn("notarizeStandaloneDmg")(function* (
+  stageDistDir: string,
+  identity: string,
+  profile: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const images = (yield* fs.readDirectory(stageDistDir)).filter((name) => name.endsWith(".dmg"));
+  if (images.length !== 1) {
+    return yield* new MacSigningError({ reason: "Expected one signed DMG for notarization." });
+  }
+  const image = path.join(stageDistDir, images[0]!);
+  yield* runCommand(
+    ChildProcess.make("/usr/bin/codesign", [
+      "--verify",
+      "--strict",
+      `-R=anchor apple generic and certificate leaf = H"${identity}"`,
+      image,
+    ]),
+    { label: "Verify the DMG signer", verbose: false },
+  );
+  const result = yield* spawnAndCollectOutput(
+    ChildProcess.make("/usr/bin/xcrun", [
+      "notarytool",
+      "submit",
+      image,
+      "--keychain-profile",
+      profile,
+      "--wait",
+      "--output-format",
+      "json",
+    ]),
+  );
+  if (result.exitCode !== 0) {
+    return yield* new BuildCommandFailedError({
+      command: "notarytool submit",
+      exitCode: result.exitCode,
+      stdoutTail: result.stdout,
+      stderrTail: result.stderr,
+    });
+  }
+  const submission = yield* decodeNotaryResult(result.stdout);
+  if (submission.status !== "Accepted") {
+    return yield* new MacSigningError({
+      reason: `Apple notarization ${submission.id} returned ${submission.status}.`,
+    });
+  }
+  for (const action of ["staple", "validate"]) {
+    yield* runCommand(ChildProcess.make("/usr/bin/xcrun", ["stapler", action, image]), {
+      label: `stapler ${action}`,
+      verbose: false,
+    });
+  }
+}, Effect.scoped);
+
 const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(function* (
   options: ResolvedBuildOptions,
 ) {
@@ -3820,6 +3964,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const hostPlatform = yield* HostProcess.Platform;
+  const localMacIdentity = yield* localMacSigningIdentity(
+    options,
+    options.platform === "mac" && !options.signed
+      ? loadRepoEnv({ repoRoot }).T3CODE_MACOS_LOCAL_SIGN_IDENTITY
+      : undefined,
+  );
   if (hostPlatform === "linux" && options.platform === "linux") {
     yield* preflightLinuxDesktopBuild(options.arch);
   }
@@ -4077,11 +4227,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         ),
       }
     : undefined;
-  const macEntitlementsPath = macPasskeySigning
-    ? path.join(stageAppDir, "entitlements.mac.plist")
-    : undefined;
+  const macEntitlementsPath = path.join(stageAppDir, "entitlements.mac.plist");
   let macWebAuthn: MacWebAuthnEntitlements | undefined;
-  if (macPasskeySigning && macEntitlementsPath) {
+  if (macPasskeySigning) {
     if (!(yield* fs.exists(macPasskeySigning.provisioningProfilePath))) {
       return yield* new MacProvisioningProfileNotFoundError({
         provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
@@ -4098,6 +4246,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       macEntitlementsPath,
       renderMacPasskeyEntitlements(macPasskeySigning, macWebAuthn),
     );
+  } else if (localMacIdentity) {
+    yield* fs.writeFileString(macEntitlementsPath, renderMacEntitlements());
   }
 
   const stageDependencies =
@@ -4140,12 +4290,14 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       options.signed,
       options.mockUpdates,
       options.mockUpdateServerPort,
-      macPasskeySigning && macEntitlementsPath
+      macPasskeySigning
         ? {
             entitlementsPath: macEntitlementsPath,
             provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
           }
-        : undefined,
+        : localMacIdentity
+          ? { entitlementsPath: macEntitlementsPath, identity: localMacIdentity }
+          : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
     ),
@@ -4325,8 +4477,20 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* validateLinuxPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
   // x64 builds on arm64 runners; the arm64 check covers the shared JS bundle.
-  if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
-    yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
+  if (
+    options.platform === "mac" &&
+    (localMacIdentity || (options.arch === "arm64" && hostPlatform === "darwin"))
+  ) {
+    yield* validateMacPackagedPayload({
+      stageDistDir,
+      verbose: options.verbose,
+      ...(localMacIdentity ? { identity: localMacIdentity } : {}),
+      skipRuntimeCheck: options.arch !== "arm64",
+    });
+  }
+
+  if (localMacIdentity && options.notaryProfile) {
+    yield* notarizeStandaloneDmg(stageDistDir, localMacIdentity, options.notaryProfile);
   }
 
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
@@ -4425,6 +4589,12 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   ),
   keepStage: Flag.Boolean("keep-stage").pipe(
     Flag.withDescription("Keep temporary staging files (env: T3CODE_DESKTOP_KEEP_STAGE)."),
+    Flag.optional,
+  ),
+  notaryProfile: Flag.String("notary-profile").pipe(
+    Flag.withDescription(
+      "Sign a standalone macOS DMG with T3CODE_MACOS_LOCAL_SIGN_IDENTITY and submit it to Apple using this notarytool keychain profile.",
+    ),
     Flag.optional,
   ),
   signed: Flag.Boolean("signed").pipe(

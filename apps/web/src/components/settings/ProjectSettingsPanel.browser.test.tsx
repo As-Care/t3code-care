@@ -373,7 +373,7 @@ describe("project settings permissions", () => {
     expect(nameInput(screen).value).toBe("Renamed");
   });
 
-  it("stops before the next member if its grant is revoked during an earlier update", async () => {
+  it("rolls back only the first checkout when the next checkout loses access", async () => {
     setup();
     const firstUpdate = deferred<AsyncResult.Success<void>>();
     state.update.mockReturnValueOnce(firstUpdate.promise);
@@ -387,8 +387,19 @@ describe("project settings permissions", () => {
       await firstUpdate.promise;
     });
     await expectProjectAccessDeniedToast("Failed to rename project");
-    expect(state.update).toHaveBeenCalledOnce();
-    expect(state.update.mock.calls[0]![0].environmentId).toBe(primaryId);
+    const projectId = state.projects[0]!.id;
+    expect(state.update.mock.calls.map(([request]) => request)).toEqual([
+      { environmentId: primaryId, input: { projectId, title: "Renamed" } },
+      {
+        environmentId: primaryId,
+        input: {
+          projectId,
+          title: "Shared repo",
+          titleRollback: { expectedTitle: "Renamed", wasCustom: false },
+        },
+      },
+    ]);
+    expect(nameInput(screen).value).toBe("Shared repo");
   });
 
   it("disables removal for a checkout whose project grant is missing", async () => {

@@ -13,6 +13,7 @@ import {
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
+  recentSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
@@ -277,6 +278,45 @@ function makeThread(overrides: ThreadFixtureOverrides = {}): Thread {
     ...overrides,
   });
 }
+
+it("ranks recent conversations across environments by open or message and skips hidden rows", () => {
+  const threads = Array.from({ length: 12 }, (_, i) =>
+    makeThread({
+      id: ThreadId.make(`recent-${i}`),
+      latestUserAuthoredMessageAt: `2026-03-09T10:${String(i).padStart(2, "0")}:00Z`,
+    }),
+  );
+  const old = threads[0]!;
+  const now = "2026-03-09T11:00:00Z";
+  const opened = {
+    ...old,
+    environmentId: EnvironmentId.make("remote"),
+    settledOverride: "settled" as const,
+    opens: { openedAt: Date.parse(now), score: 1, picks: [] },
+  };
+  const key = (thread: Thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const hidden = threads[11]!;
+  const rows = recentSidebarThreads(
+    [
+      ...threads.slice(0, 9),
+      { ...threads[9]!, deletedAt: now },
+      { ...threads[10]!, archivedAt: now },
+      hidden,
+      opened,
+      opened,
+      { ...old, latestUserAuthoredMessageAt: "2026-03-09T10:50:00Z" },
+      makeThread({ id: ThreadId.make("delegated"), latestUserAuthoredMessageAt: now }),
+    ],
+    new Set([threadKey(scopeThreadRef(localEnvironmentId, ThreadId.make("delegated")))]),
+    [key(hidden)],
+    0,
+  );
+  expect(rows.map((row) => row.key)).toEqual([
+    key(opened),
+    key(old),
+    ...threads.slice(1, 9).reverse().map(key),
+  ]);
+});
 
 describe("getFallbackThreadIdAfterDelete", () => {
   it("skips other threads being deleted in the same action", () => {

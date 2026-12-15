@@ -32,6 +32,10 @@ export function assertSubagentContinueOutput(
     SUBAGENT_CONTINUE_PARENT_PROMPT,
   ]);
   assert.lengthOf(projection.subagents, 1);
+  assert.deepEqual(
+    projection.runs.map((run) => run.hasSwarm),
+    [true, true],
+  );
 
   const subagent = projection.subagents[0]!;
   assert.equal(subagent.status, "completed");

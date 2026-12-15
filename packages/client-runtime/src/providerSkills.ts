@@ -75,7 +75,11 @@ export function getProviderSlashCommandsForSlashMenu(
   const skillNames = new Set(
     skills.filter(isProviderSkillUserInvocable).map((skill) => skill.name.trim().toLowerCase()),
   );
-  return slashCommands.filter((command) => !skillNames.has(command.name.trim().toLowerCase()));
+  return slashCommands.filter(
+    (command) =>
+      (driver === "codex" && command.name === "swarm") ||
+      !skillNames.has(command.name.trim().toLowerCase()),
+  );
 }
 
 export function dedupeSlashMenuItems<

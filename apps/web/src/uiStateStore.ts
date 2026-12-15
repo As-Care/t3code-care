@@ -316,43 +316,43 @@ function setProjectExpanded(
   };
 }
 
+export function completeProjectOrder(
+  saved: readonly string[],
+  members: readonly { physicalProjectKey: string; workspaceRoot: string }[],
+): string[] {
+  // Retain absent environments in place. A legacy directory preference matched one checkout.
+  const keys = new Set(saved);
+  const legacy = new Map<string, string>();
+  for (const member of members) {
+    if (keys.has(member.physicalProjectKey)) continue;
+    const cwd = legacyProjectCwdPreferenceKey(member.workspaceRoot);
+    if (keys.has(cwd) && !legacy.has(cwd)) legacy.set(cwd, member.physicalProjectKey);
+    else keys.add(member.physicalProjectKey);
+  }
+  return Array.from(keys, (key) => legacy.get(key) ?? key);
+}
+
 export function reorderProjects(
   state: UiState,
   currentProjectOrder: readonly string[],
   draggedProjectIds: readonly string[],
   targetProjectIds: readonly string[],
 ): UiState {
-  if (draggedProjectIds.length === 0) {
-    return state;
-  }
-  const draggedSet = new Set(draggedProjectIds);
-  const targetSet = new Set(targetProjectIds);
-  if (draggedProjectIds.every((id) => targetSet.has(id))) {
-    return state;
-  }
-
-  const originalTargetIndex = currentProjectOrder.findIndex((id) => targetSet.has(id));
-  if (originalTargetIndex < 0) {
-    return state;
-  }
-
-  const projectOrder = [...currentProjectOrder];
-
-  const removed: string[] = [];
-  let draggedBeforeTarget = 0;
-  for (let i = projectOrder.length - 1; i >= 0; i--) {
-    if (draggedSet.has(projectOrder[i]!)) {
-      removed.unshift(projectOrder.splice(i, 1)[0]!);
-      if (i < originalTargetIndex) {
-        draggedBeforeTarget++;
-      }
+  const dragged = new Set(draggedProjectIds);
+  const targets = new Set(targetProjectIds);
+  const from = currentProjectOrder.findIndex((id) => dragged.has(id));
+  const to = currentProjectOrder.findIndex((id) => targets.has(id));
+  if (from < 0 || to < 0 || draggedProjectIds.some((id) => targets.has(id))) return state;
+  const removed = currentProjectOrder.filter((id) => dragged.has(id));
+  const projectOrder = currentProjectOrder.filter((id) => !dragged.has(id));
+  const target = projectOrder.findIndex((id) => targets.has(id));
+  // A grouping change can leave checkouts of one group in non-adjacent slots.
+  let insertIndex = target;
+  if (from < to) {
+    while (insertIndex < projectOrder.length && targets.has(projectOrder[insertIndex]!)) {
+      insertIndex++;
     }
   }
-  if (removed.length === 0) {
-    return state;
-  }
-
-  const insertIndex = originalTargetIndex - Math.max(0, draggedBeforeTarget - 1);
   projectOrder.splice(insertIndex, 0, ...removed);
   return {
     ...state,

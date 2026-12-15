@@ -1008,7 +1008,7 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
           { concurrency: 2 },
         );
         if (!accountResponse.account && accountResponse.requiresOpenaiAuth) {
-          return undefined;
+          return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
         }
         const email = codexAccountEmail(accountResponse.account);
         const baseAuth = email ? { email } : undefined;
@@ -1088,6 +1088,11 @@ const CODEX_SLASH_COMMANDS: ServerProvider["slashCommands"] = [
     name: "goal",
     description: "Set a goal Codex keeps working toward until it is done",
     input: { hint: "Objective, or pause, resume, clear" },
+  },
+  {
+    name: "swarm",
+    description: "Coordinate parallel work with subagents",
+    input: { hint: "Describe the task" },
   },
   {
     name: "feedback",

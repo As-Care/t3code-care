@@ -940,6 +940,7 @@ export const OrchestrationV2Run = Schema.Struct({
   usageLimitContinuationOfRunId: Schema.optional(RunId),
   delegatedTaskId: Schema.optional(NodeId),
   workStartedAt: Schema.optional(Schema.DateTimeUtc),
+  hasSwarm: Schema.optionalKey(Schema.Literal(true)),
   restartCancelledBackgroundWork: Schema.optional(
     Schema.Array(OrchestrationV2RestartCancelledBackgroundWork),
   ),
@@ -1134,6 +1135,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   id: NodeId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
+  // Native grandchildren have no local run and their parent can be reused in a later turn.
+  swarmRootRunId: Schema.optionalKey(RunId),
   parentNodeId: NodeId,
   origin: Schema.Literals(["provider_native", "app_owned"]),
   createdBy: OrchestrationV2Actor,
@@ -4579,6 +4582,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getThreadProjection: "orchestration.getThreadProjection",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
+  getSwarm: "orchestration.getSwarm",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
@@ -5176,6 +5180,58 @@ export const OrchestrationV2GetWorkflowScriptResult = Schema.Struct({
 export type OrchestrationV2GetWorkflowScriptResult =
   typeof OrchestrationV2GetWorkflowScriptResult.Type;
 
+export const OrchestrationV2GetSwarmInput = Schema.Struct({
+  threadId: ThreadId,
+  runId: RunId,
+  revision: Schema.optionalKey(Schema.String),
+});
+export type OrchestrationV2GetSwarmInput = typeof OrchestrationV2GetSwarmInput.Type;
+
+export const OrchestrationV2SwarmBoard = Schema.Struct({
+  source: Schema.optionalKey(ProviderDriverKind),
+  /** State at the start of the retained message window, scoped to this run. */
+  prior: Schema.optionalKey(
+    Schema.Struct({ assigned: Schema.Array(Schema.String), done: Schema.Array(Schema.String) }),
+  ),
+  title: Schema.String,
+  goal: Schema.String,
+  members: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      role: Schema.String,
+      model: Schema.String,
+      state: Schema.Literals(["working", "waiting", "stopped", "idle"]),
+      parent: Schema.optionalKey(Schema.String),
+      status: Schema.optionalKey(OrchestrationV2Subagent.fields.status),
+      task: Schema.String,
+      group: Schema.String,
+    }),
+  ),
+  messages: Schema.Array(
+    Schema.Struct({
+      seq: PositiveInt,
+      time: Schema.String,
+      agent: Schema.String,
+      text: Schema.String,
+      channel: Schema.String,
+      brief: Schema.Boolean,
+      /** Structured providers report lifecycle changes separately from delivered messages. */
+      status: Schema.optionalKey(OrchestrationV2Subagent.fields.status),
+      target: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  truncated: Schema.Boolean,
+});
+export type OrchestrationV2SwarmBoard = typeof OrchestrationV2SwarmBoard.Type;
+
+export const OrchestrationV2GetSwarmResult = Schema.Struct({
+  live: Schema.Boolean,
+  /** A matching revision omits the unchanged board. No revision means no record yet. */
+  revision: Schema.optionalKey(Schema.String),
+  board: Schema.optionalKey(OrchestrationV2SwarmBoard),
+});
+export type OrchestrationV2GetSwarmResult = typeof OrchestrationV2GetSwarmResult.Type;
+
 /** Names a provider-native subagent's child thread. */
 export const OrchestrationV2GetNativeChildWorkInput = Schema.Struct({
   threadId: ThreadId,
@@ -5426,6 +5482,10 @@ export const OrchestrationV2RpcSchemas = {
   getWorkflowScript: {
     input: OrchestrationV2GetWorkflowScriptInput,
     output: OrchestrationV2GetWorkflowScriptResult,
+  },
+  getSwarm: {
+    input: OrchestrationV2GetSwarmInput,
+    output: OrchestrationV2GetSwarmResult,
   },
   getNativeChildWork: {
     input: OrchestrationV2GetNativeChildWorkInput,

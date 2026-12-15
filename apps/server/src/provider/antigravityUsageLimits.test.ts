@@ -145,6 +145,17 @@ describe("Antigravity usage limits", () => {
       }).pipe(Effect.scoped),
     );
 
+    it.effect("marks a partial read without inventing a percentage for the missing pool", () =>
+      Effect.gen(function* () {
+        if (yield* HostProcess.isWindows) return;
+        const limits = yield* probeWith({
+          script: `echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"3p-5h","remaining_fraction":1.3},{"id":"gemini-5h","window":"5h","remaining_fraction":0.5}]}]}}}'`,
+        });
+        expect(limits.incomplete).toBe(true);
+        expect(limits.windows.map((w) => [w.id, w.usedPercent])).toEqual([["gemini-5h", 50]]);
+      }).pipe(Effect.scoped),
+    );
+
     it.effect("groups Gemini 5-hour and weekly ahead of Claude and GPT windows", () =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
@@ -216,6 +227,11 @@ describe("Antigravity usage limits", () => {
       {
         name: "an unexpected payload",
         script: `echo '{"status":"SUCCESS","command":{"name":"usage","data":{}}}'`,
+        expected: { reason: "probeFailed" },
+      },
+      {
+        name: "an invalid fraction",
+        script: `echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"3p-5h","remaining_fraction":1.3}]}]}}}'`,
         expected: { reason: "probeFailed" },
       },
     ])("reports $name as unavailable", ({ script, version, expected }) =>

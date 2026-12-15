@@ -1,4 +1,5 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
+import { swarmCommand } from "@t3tools/shared/swarmMessage";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -420,6 +421,7 @@ export interface ProviderTurnStartServiceV2Shape {
     readonly threadId: ThreadId;
     readonly runId: RunId;
     readonly willRetry?: boolean;
+    readonly checkQuota?: () => Effect.Effect<boolean>;
   }) => Effect.Effect<void, ProviderTurnStartError>;
   readonly failStartingRun: (input: {
     readonly threadId: ThreadId;
@@ -928,6 +930,7 @@ export const layer: Layer.Layer<
         readonly threadId: ThreadId;
         readonly runId: RunId;
         readonly willRetry?: boolean;
+        readonly checkQuota?: () => Effect.Effect<boolean>;
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
     ) {
@@ -981,8 +984,17 @@ export const layer: Layer.Layer<
       const deliveredAttemptIds = new Set(
         projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
       );
+      // T3 expands Codex /swarm into a normal turn, so handoffs belong on this request.
+      const defersContext = (candidate: (typeof projection.messages)[number]) =>
+        isSlashCommandMessage(candidate) &&
+        !(
+          providerThread?.driver === "codex" &&
+          candidate.createdBy === "user" &&
+          candidate.senderThreadId === undefined &&
+          swarmCommand.test(candidate.text)
+        );
       const slashCommandMessageIds = new Set(
-        projection.messages.filter(isSlashCommandMessage).map((candidate) => candidate.id),
+        projection.messages.filter(defersContext).map((candidate) => candidate.id),
       );
       const keptAcceptedRunsAfter = (ordinal: number) => {
         const deliveredRunIds = new Set(
@@ -1706,7 +1718,7 @@ export const layer: Layer.Layer<
           ),
           message: isCompactionCommandMessage(providerMessage)
             ? "compaction"
-            : isSlashCommandMessage(providerMessage)
+            : defersContext(providerMessage)
               ? "other_slash"
               : "normal",
           run,
@@ -1746,7 +1758,7 @@ export const layer: Layer.Layer<
           records: providerMessage.context?.records ?? [],
         }),
       );
-      const slashCommand = isSlashCommandMessage(providerMessage);
+      const slashCommand = defersContext(providerMessage);
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -1767,7 +1779,7 @@ export const layer: Layer.Layer<
       let compactionMessageIdSet: ReadonlySet<string> | undefined;
       const compactionMessageIds = () =>
         (compactionMessageIdSet ??= new Set(
-          projection.messages.filter(isSlashCommandMessage).map((candidate) => candidate.id),
+          projection.messages.filter(defersContext).map((candidate) => candidate.id),
         ));
       const restartCancelledWork = pendingRestartCancelledBackgroundWork({
         runs: projection.runs,
@@ -2017,7 +2029,7 @@ export const layer: Layer.Layer<
             const source = runsById.get(attempt.runId);
             if (source === undefined) continue;
             const message = messagesById.get(source.userMessageId);
-            if (message !== undefined && isSlashCommandMessage(message)) continue;
+            if (message !== undefined && defersContext(message)) continue;
             lastPromptOrdinal = Math.max(lastPromptOrdinal, source.ordinal);
           }
           const attachments = missedHistory.flatMap((item) =>
@@ -2943,6 +2955,8 @@ export const layer: Layer.Layer<
           }
         }
       }
+      // Session setup can outlast an observation or a concurrent account change.
+      if (input.checkQuota && (yield* input.checkQuota())) return;
       const runningWrite = yield* eventSink.writeIfRunCurrent({
         threadId: projection.thread.id,
         runId: run.id,
@@ -3229,6 +3243,11 @@ export const layer: Layer.Layer<
             deliveredItemIds: freshContext.deliveredItemIds,
             retryHandoff: yield* prepareRetryHandoff(freshContext),
           };
+          if (
+            turnInput.allowAutomaticContinuation &&
+            !(yield* turnInput.allowAutomaticContinuation(turnInput.modelSelection, run.id))
+          )
+            return undefined;
           yield* startWithHandoffs({ ...turnInput, providerThread: recoveredThread });
           return recoveredThread;
         },

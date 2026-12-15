@@ -912,3 +912,39 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("requires account management as well as run access for a cycle-wide quota grant", () =>
+  Effect.gen(function* () {
+    const resolve = WS_METHODS.serverResolveQuotaProtection;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof resolve> => tag !== resolve,
+      ),
+    );
+    const handler = group.toLayerHandler(resolve, () => Effect.succeed(true));
+    const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+      );
+    const target = {
+      instanceId: ProviderInstanceId.make("codex"),
+      accountKey: "login",
+      requestId: "request",
+      revision: 1,
+    };
+    const operator = yield* clientWith(AuthOrchestrationOperateScope);
+    expect(yield* operator[resolve]({ ...target, action: "continue" })).toBe(true);
+    expect(
+      yield* operator[resolve]({ ...target, action: "exempt" }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+    const manager = yield* clientWith(AuthProvidersManageScope);
+    expect(yield* manager[resolve]({ ...target, action: "stop" }).pipe(Effect.flip)).toMatchObject({
+      requiredPermission: AuthOrchestrationOperateScope,
+    });
+    const both = yield* clientWith(AuthProvidersManageScope, AuthOrchestrationOperateScope);
+    expect(yield* both[resolve]({ ...target, action: "exempt" })).toBe(true);
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverSetQuotaProtection)).toBe(
+      AuthProvidersManageScope,
+    );
+  }),
+);

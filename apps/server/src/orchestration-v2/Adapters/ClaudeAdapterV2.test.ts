@@ -9418,8 +9418,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each(["root", "mcp", "subagent", "remote"] as const)(
-    "asks Claude for suggestions only on threads a person drives (%s)",
+  it.effect.each(["root", "mcp", "subagent", "remote", "quota-blocked"] as const)(
+    "asks Claude for suggestions only on eligible user threads (%s)",
     (lineage) =>
       Effect.gen(function* () {
         const harness = yield* makeWakeHarnessWithOptions({ promptSuggestions: true });
@@ -9435,7 +9435,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         // MCP-launched root threads carry `delegatedFrom: null` at runtime.
         const offered = lineage === "root" || lineage === "mcp";
         const input =
-          lineage === "root"
+          lineage === "root" || lineage === "quota-blocked"
             ? base
             : lineage === "mcp"
               ? {
@@ -9468,7 +9468,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                       },
                     },
                   };
-        yield* harness.runtime.startTurn(input);
+        yield* harness.runtime.startTurn(
+          lineage === "quota-blocked"
+            ? { ...input, allowAutomaticContinuation: () => Effect.succeed(false) }
+            : input,
+        );
         yield* Queue.offer(
           harness.sdkMessages,
           makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000690", result: "Done." }),

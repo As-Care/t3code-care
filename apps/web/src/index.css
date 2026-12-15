@@ -2602,6 +2602,153 @@ code {
   color: var(--code-foreground) !important;
 }
 
+.composer-effort-fill {
+  background-color: #0087ff;
+}
+
+.composer-effort button[aria-pressed="true"] {
+  color: #572994;
+}
+
+.composer-effort {
+  color: light-dark(#0050ac, #78bdff);
+}
+
+[data-effort-tone="ultra"] {
+  color: light-dark(#8040ed, #c19aff);
+  --effort-sky: linear-gradient(110deg, #193edd, #9273ff 37%, #a55eff 63%, #6859fd);
+}
+
+[data-effort-tone="persistent"] {
+  color: light-dark(#572994, #d3adff);
+  --effort-sky:
+    radial-gradient(ellipse 55% 190% at 51% 0%, #7750b4, transparent),
+    linear-gradient(110deg, #321761, #654489 82%, #503678);
+}
+
+.composer-effort-stars {
+  position: absolute;
+  inset: 0;
+  background: var(--effort-sky);
+}
+
+.composer-effort-stars::before,
+.composer-effort-stars::after {
+  content: "";
+  position: absolute;
+  inset: 0 -12%;
+  background:
+    radial-gradient(circle at 8% 35%, #fffb 1px, transparent 1.5px),
+    radial-gradient(circle at 19% 70%, #fffc 0.7px, transparent 1.2px),
+    radial-gradient(circle at 28% 25%, #fff9 1px, transparent 1.5px),
+    radial-gradient(circle at 42% 52%, #fffd 0.6px, transparent 1.2px),
+    radial-gradient(circle at 55% 73%, #fff9 1px, transparent 1.5px),
+    radial-gradient(circle at 60% 37%, #fffa 0.8px, transparent 1.2px),
+    radial-gradient(circle at 78% 55%, #fffb 1.2px, transparent 1.7px),
+    radial-gradient(circle at 83% 23%, #fffa 0.8px, transparent 1.4px),
+    radial-gradient(circle at 91% 65%, #fffc 1px, transparent 1.4px);
+}
+
+.composer-effort-stars::after {
+  rotate: 180deg;
+  translate: 3% 0;
+  opacity: 0.65;
+}
+
+[data-effort-tone="persistent"] .composer-effort-stars {
+  background:
+    radial-gradient(circle at 12% 60%, #fffa 1.4px, transparent 2px),
+    radial-gradient(circle at 17% 32%, #fffc 1px, transparent 1.6px),
+    radial-gradient(circle at 25% 78%, #fff8 1.6px, transparent 2px),
+    radial-gradient(circle at 37% 18%, #fffd 0.6px, transparent 1.2px),
+    radial-gradient(circle at 49% 66%, #fff9 1.3px, transparent 2px),
+    radial-gradient(circle at 68% 60%, #fffc 1px, transparent 1.6px),
+    radial-gradient(circle at 77% 29%, #fff9 1.5px, transparent 2px),
+    radial-gradient(circle at 87% 72%, #fffb 1px, transparent 1.7px), var(--effort-sky);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer-effort {
+    --effort-snap: 330ms linear(0, 0.08 8%, 0.23 15%, 0.6 30%, 0.84 45%, 0.97 63%, 1.012 82%, 1);
+  }
+
+  .composer-effort[data-sliding] {
+    --effort-snap: 45ms ease-out;
+  }
+
+  .composer-effort-fill {
+    transition: width var(--effort-snap);
+  }
+
+  .composer-effort-track {
+    transition: clip-path var(--effort-snap);
+  }
+
+  .composer-effort-thumb {
+    transition:
+      inset-inline-start var(--effort-snap),
+      scale 180ms ease-out;
+  }
+
+  .composer-effort-thumb[data-dragging] {
+    scale: 1.16;
+  }
+
+  .composer-effort-stars {
+    animation: effort-appear 220ms ease-out;
+  }
+
+  .composer-effort-stars::before,
+  .composer-effort-stars::after {
+    animation: effort-drift 3.5s ease-in-out 3 alternate both;
+  }
+
+  .composer-effort-stars::after {
+    animation-direction: alternate-reverse;
+    animation-duration: 2.7s;
+  }
+
+  [data-effort-tone="persistent"] .composer-effort-stars::before,
+  [data-effort-tone="persistent"] .composer-effort-stars::after {
+    animation-name: effort-float;
+    scale: 1.14;
+  }
+}
+
+@keyframes effort-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes effort-drift {
+  from {
+    transform: translateX(-7%);
+    opacity: 0.55;
+  }
+  55% {
+    opacity: 1;
+  }
+  to {
+    transform: translateX(7%);
+    opacity: 0.7;
+  }
+}
+
+@keyframes effort-float {
+  from {
+    transform: translate(-3%, 16%);
+    opacity: 0.7;
+  }
+  45% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(4%, -19%);
+    opacity: 0.5;
+  }
+}
+
 .ultrathink-frame {
   --ultrathink-spectrum: linear-gradient(
     120deg,
@@ -2867,4 +3014,37 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+@keyframes swarm-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes swarm-deliver {
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@keyframes swarm-wingbeat {
+  50% {
+    transform: scaleY(0.43) rotate(10deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .swarm-member {
+    animation: swarm-arrive 240ms ease-out;
+  }
+
+  .swarm-packet {
+    animation: swarm-deliver 520ms ease-in-out forwards;
+  }
+
+  .swarm-wing {
+    transform-origin: 12px 8px;
+    animation: swarm-wingbeat 166ms steps(2) 8;
+  }
 }

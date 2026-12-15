@@ -1,4 +1,9 @@
 import {
+  QUOTA_COPY,
+  quotaModelTone,
+  quotaTone,
+} from "@t3tools/client-runtime/state/quotaProtection";
+import {
   AuthProvidersManageScope,
   type EnvironmentId,
   type ProviderInstanceId,
@@ -16,20 +21,22 @@ import {
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { useEnvironmentScope } from "../../state/session";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { openAccountsQuotaDialog } from "../sidebar/SidebarAccountsQuotaPopover";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { ProtectionIcon, ProtectionTick, protectionMark } from "../usage/QuotaProtectionIndicator";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -62,7 +69,7 @@ function limitTone(left: number): UsageTone {
   return null;
 }
 
-/** The selected provider's limit windows. Each row reads as room left and opens the usage page. */
+/** The selected provider's limit windows. Each row reads as room left and opens the accounts & quota dialog. */
 export function ThreadDetailsUsage({
   environmentId,
   providerInstanceId,
@@ -71,11 +78,24 @@ export function ThreadDetailsUsage({
   sources,
 }: Omit<ThreadDetailsUsageInput, "contextWindow"> & { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const ownerWindow = useOwnerWindow();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
-  if (!resolved && quotas.length === 0) return null;
+  const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
+  const hasProtection =
+    provider?.quotaProtection &&
+    (model === null ? quotaTone(provider.quotaProtection) : quotaModelTone(provider, model)) !==
+      "off";
+  const m = useMessages();
+  if (!resolved && quotas.length === 0 && !hasProtection) return null;
+  const handleOpenAccountsQuota = () => {
+    openAccountsQuotaDialog({
+      ...(providerInstanceId !== null ? { target: { environmentId, providerInstanceId } } : {}),
+      ownerWindow,
+    });
+  };
 
   return (
     <ThreadDetailsSection
@@ -86,21 +106,50 @@ export function ThreadDetailsUsage({
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         {resolved?.kind === "pool" ? (
-          resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
+          resolved.windows.map((window) => (
+            <PoolRow
+              key={window.id}
+              window={window}
+              now={now}
+              onOpenUsage={handleOpenAccountsQuota}
+            />
+          ))
         ) : resolved?.limits.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
             environmentId={environmentId}
             instanceId={providerInstanceId}
             providers={providers}
           />
+        ) : !resolved && hasProtection ? (
+          <UsageRow
+            label={m(QUOTA_COPY.title)}
+            fill={null}
+            tone={null}
+            protectionTone="unknown"
+            value={gt`Unavailable`}
+            tooltip={m(QUOTA_COPY.unknown)}
+            opensUsage
+            onOpenUsage={handleOpenAccountsQuota}
+          />
         ) : (
           resolved &&
           (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
-            <InstanceRows limits={resolved.limits} now={now} />
+            <InstanceRows
+              protection={hasProtection ? provider?.quotaProtection : undefined}
+              limits={resolved.limits}
+              now={now}
+              onOpenUsage={handleOpenAccountsQuota}
+            />
           )
         )}
         {quotas.map(({ key, accountLabel, window }) => (
-          <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
+          <LimitRow
+            key={key}
+            window={window}
+            now={now}
+            accountLabel={accountLabel}
+            onOpenUsage={handleOpenAccountsQuota}
+          />
         ))}
       </div>
     </ThreadDetailsSection>
@@ -108,11 +157,15 @@ export function ThreadDetailsUsage({
 }
 
 function InstanceRows({
+  protection,
   limits,
   now,
+  onOpenUsage,
 }: {
+  readonly protection: ServerProvider["quotaProtection"];
   readonly limits: ServerProviderUsageLimits;
   readonly now: number;
+  readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -124,13 +177,23 @@ function InstanceRows({
         fill={null}
         tone={null}
         value={gt`Unavailable`}
+        protectionTone={protection?.policy.enabled ? "unknown" : undefined}
         description={[notice]}
         tooltip={<span className="text-foreground">{notice}</span>}
         opensUsage
+        onOpenUsage={onOpenUsage}
       />
     );
   }
-  return limits.windows.map((window) => <LimitRow key={window.id} window={window} now={now} />);
+  return limits.windows.map((window) => (
+    <LimitRow
+      key={window.id}
+      protection={protection}
+      window={window}
+      now={now}
+      onOpenUsage={onOpenUsage}
+    />
+  ));
 }
 
 /** Limits that need T3 to read the agent's sign-in, which the user has not allowed yet. */
@@ -256,24 +319,45 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
 }
 
 function LimitRow({
+  protection,
   window,
   now,
   accountLabel,
+  onOpenUsage,
 }: {
+  readonly protection?: ServerProvider["quotaProtection"];
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
   readonly accountLabel?: string;
+  readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const mark = protectionMark(protection, window.id, m);
+  if (mark?.tone === "unknown") {
+    return (
+      <UsageRow
+        label={window.label}
+        fill={null}
+        tone={null}
+        protectionTone="unknown"
+        value={gt`Unavailable`}
+        description={[mark.text]}
+        opensUsage
+        onOpenUsage={onOpenUsage}
+        tooltip={mark.text}
+      />
+    );
+  }
   const left = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(left, showUsed);
   const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   const details = [
+    mark?.text ?? null,
     accountLabel || null,
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
@@ -286,12 +370,17 @@ function LimitRow({
     <UsageRow
       label={window.label}
       fill={displayed}
-      tone={limitTone(left)}
+      tone={
+        mark?.tone === "triggered" ? "error" : mark?.tone === "near" ? "warning" : limitTone(left)
+      }
+      protectionTone={mark?.tone}
+      protectionTick={mark ? usageLimitDisplayPercent(mark.threshold, showUsed) : null}
       tick={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
       value={`${displayed}%`}
       ariaValue={showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`}
       description={details}
       opensUsage
+      onOpenUsage={onOpenUsage}
       tooltip={
         <>
           <span className="text-foreground">
@@ -310,7 +399,15 @@ function LimitRow({
   );
 }
 
-function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
+function PoolRow({
+  window,
+  now,
+  onOpenUsage,
+}: {
+  readonly window: LimitPoolWindow;
+  readonly now: number;
+  readonly onOpenUsage?: (() => void) | undefined;
+}) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const gt = useGT();
   const m = useMessages();
@@ -352,6 +449,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       ariaValue={showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`}
       description={details}
       opensUsage
+      onOpenUsage={onOpenUsage}
       tooltip={
         <>
           <span className="text-foreground">
@@ -374,18 +472,21 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   );
 }
 
-/** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
+/** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it opens the accounts & quota dialog. */
 export function UsageRow({
   label,
   fill,
   tone,
   tick = null,
+  protectionTone,
+  protectionTick = null,
   value,
   ariaValue = value,
   description = [],
   tooltip,
   muted = false,
   opensUsage = false,
+  onOpenUsage,
 }: {
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
@@ -393,6 +494,8 @@ export function UsageRow({
   readonly tone: UsageTone;
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
+  readonly protectionTone?: NonNullable<ReturnType<typeof protectionMark>>["tone"] | undefined;
+  readonly protectionTick?: number | null;
   readonly value: string;
   readonly ariaValue?: string;
   /** Tooltip details a screen reader announces after the row's name. */
@@ -400,16 +503,26 @@ export function UsageRow({
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
   readonly opensUsage?: boolean;
+  readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const ownerWindow = useOwnerWindow();
   const descriptionId = useId();
+  const isInteractive = opensUsage || onOpenUsage !== undefined;
+  const handleOpenUsage = () => {
+    if (onOpenUsage) {
+      onOpenUsage();
+    } else {
+      openAccountsQuotaDialog({ ownerWindow });
+    }
+  };
   const rowProps = {
     "aria-label": gt`${{ label }}: ${{ value: ariaValue }}`,
     "aria-describedby": description.length > 0 ? descriptionId : undefined,
     className: cn(
       "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-      opensUsage
-        ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
+      isInteractive
+        ? "group w-full cursor-pointer text-start active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
     ),
   };
@@ -417,11 +530,16 @@ export function UsageRow({
     <Tooltip>
       <TooltipTrigger
         render={
-          opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
+          isInteractive ? (
+            <button type="button" onClick={handleOpenUsage} {...rowProps} />
+          ) : (
+            <div tabIndex={0} {...rowProps} />
+          )
         }
       >
-        <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
-          {label}
+        <span className="inline-flex max-w-28 items-center gap-1 text-muted-foreground group-hover:text-foreground">
+          {protectionTone && <ProtectionIcon tone={protectionTone} className="size-3.5" />}
+          <span className="truncate">{label}</span>
         </span>
         {fill !== null ? (
           <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
@@ -441,6 +559,7 @@ export function UsageRow({
                 style={{ width: `max(${fill}%, 6px)` }}
               />
             ) : null}
+            {protectionTick !== null && <ProtectionTick threshold={protectionTick} />}
             {tick !== null ? (
               <span
                 aria-hidden
@@ -476,7 +595,9 @@ export function UsageRow({
       <TooltipPopup side="left" sideOffset={16}>
         <div className="flex flex-col gap-0.5">
           {tooltip}
-          {opensUsage ? <span className="text-muted-foreground">{gt`Open usage`}</span> : null}
+          {isInteractive ? (
+            <span className="text-muted-foreground">{gt`Open accounts & quota`}</span>
+          ) : null}
         </div>
       </TooltipPopup>
     </Tooltip>

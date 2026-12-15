@@ -19,10 +19,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
-import {
-  clampPercent,
-  makeUnavailableUsageLimits,
-} from "@t3tools/provider-core/server/usageLimits";
+import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 
 import {
   antigravityUsageEnvironment,
@@ -86,10 +83,20 @@ function antigravityUsageOutputToLimits(
     });
   }
   const windows: ServerProviderUsageWindow[] = [];
+  let incomplete = false;
   for (const group of decoded.value.command.data.groups) {
     for (const bucket of group.buckets ?? []) {
       const fraction = bucket.remaining_fraction;
-      if (fraction === undefined || !Number.isFinite(fraction)) continue;
+      if (
+        !bucket.id.trim() ||
+        fraction === undefined ||
+        !Number.isFinite(fraction) ||
+        fraction < 0 ||
+        fraction > 1
+      ) {
+        incomplete = true;
+        continue;
+      }
       const window = WINDOWS[bucket.window ?? ""];
       const reset = DateTime.make(bucket.reset_time ?? "");
       // An untouched bucket reports the Unix epoch: its window has not started.
@@ -101,14 +108,18 @@ function antigravityUsageOutputToLimits(
         id: bucket.id,
         kind: window?.kind ?? "other",
         label: `${group.name?.trim() || "Antigravity"} · ${window?.label ?? (bucket.name?.trim() || "Quota")}`,
-        usedPercent: clampPercent((1 - fraction) * 100),
+        usedPercent: (1 - fraction) * 100,
         ...(resetsAt ? { resetsAt } : {}),
         ...(window ? { windowDurationMins: window.mins } : {}),
       });
     }
   }
   return windows.length > 0
-    ? { checkedAt, windows: sortUsageWindows(ProviderDriverKind.make("antigravity"), windows) }
+    ? {
+        checkedAt,
+        ...(incomplete ? { incomplete: true } : {}),
+        windows: sortUsageWindows(ProviderDriverKind.make("antigravity"), windows),
+      }
     : makeUnavailableUsageLimits({
         checkedAt,
         reason: "probeFailed",

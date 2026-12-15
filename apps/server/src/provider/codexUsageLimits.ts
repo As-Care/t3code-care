@@ -59,6 +59,7 @@ function labelForKind(kind: ServerProviderUsageWindow["kind"]): string {
 /** primary/secondary are positions; without windowDurationMins, paid plans use 5-hour/weekly windows and Free/Go use monthly. */
 function codexRateLimitsToWindows(
   snapshot: CodexRateLimitSnapshot,
+  partial = false,
 ): ReadonlyArray<ServerProviderUsageWindow> {
   // Keep model-specific limits out of main allowance rows; older CLIs omit limit IDs.
   if (snapshot.limitId && snapshot.limitId !== "codex") return [];
@@ -69,17 +70,16 @@ function codexRateLimitsToWindows(
   ] as const;
   const windows: ServerProviderUsageWindow[] = [];
   for (const [id, window, fallbackMins] of positions) {
-    if (!window || !Number.isFinite(window.usedPercent)) continue;
-    const windowDurationMins =
-      typeof window.windowDurationMins === "number" ? window.windowDurationMins : fallbackMins;
-    const kind = kindForDuration(windowDurationMins);
+    if (!window || !Number.isFinite(window.usedPercent) || window.usedPercent < 0) continue;
+    const windowDurationMins = window.windowDurationMins ?? (partial ? undefined : fallbackMins);
+    const kind = kindForDuration(windowDurationMins ?? fallbackMins);
     const resetsAt = isoFromEpochSeconds(window.resetsAt);
     windows.push({
       id,
       kind,
       label: labelForKind(kind),
       usedPercent: clampPercent(window.usedPercent),
-      windowDurationMins,
+      ...(windowDurationMins !== undefined ? { windowDurationMins } : {}),
       ...(resetsAt ? { resetsAt } : {}),
     });
   }
@@ -123,12 +123,17 @@ export function codexRateLimitsToLimits(input: {
   readonly checkedAt: string;
 }): ServerProviderUsageLimits {
   const resetCredits = codexResetCreditsToContract(input.resetCredits);
-  const windows = codexRateLimitsToWindows(input.rateLimitsByLimitId?.codex ?? input.snapshot);
+  const snapshot = input.rateLimitsByLimitId?.codex ?? input.snapshot;
+  const windows = codexRateLimitsToWindows(snapshot);
+  const incomplete = [snapshot.primary, snapshot.secondary].some(
+    (w) => w != null && (!Number.isFinite(w.usedPercent) || w.usedPercent < 0),
+  );
   return {
     ...makeUsageLimits({
       checkedAt: input.checkedAt,
       windows,
     }),
+    ...(incomplete ? { incomplete: true } : {}),
     ...(resetCredits ? { resetCredits } : {}),
   };
 }
@@ -139,14 +144,14 @@ export function codexRateLimitsToUpdate(
 ): ProviderUsageLimitsUpdate | undefined {
   const previousWindows = previous ? codexRateLimitsToWindows(previous) : [];
   // Token ticks repeat session-cached limits that may predate an account probe or reset.
-  const windows = codexRateLimitsToWindows(snapshot).filter((window) => {
+  const windows = codexRateLimitsToWindows(snapshot, true).filter((window) => {
     const existing = previousWindows.find((candidate) => candidate.id === window.id);
     return (
       !existing ||
-      existing.kind !== window.kind ||
       existing.usedPercent !== window.usedPercent ||
       existing.resetsAt !== window.resetsAt ||
-      existing.windowDurationMins !== window.windowDurationMins
+      (window.windowDurationMins !== undefined &&
+        existing.windowDurationMins !== window.windowDurationMins)
     );
   });
   return windows.length > 0 ? { windows } : undefined;

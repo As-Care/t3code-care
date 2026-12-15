@@ -239,6 +239,13 @@ export const ProjectUpdatePayload = Schema.Struct({
 });
 export type ProjectUpdatePayload = typeof ProjectUpdatePayload.Type;
 
+// A grouped rename can succeed on one server before another server rejects it.
+export const ProjectTitleRollback = Schema.Struct({
+  expectedTitle: TrimmedNonEmptyString,
+  wasCustom: Schema.Boolean,
+});
+export type ProjectTitleRollback = typeof ProjectTitleRollback.Type;
+
 export const ProjectMutation = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("project.create"),
@@ -251,6 +258,7 @@ export const ProjectMutation = Schema.Union([
     commandId: CommandId,
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
+    titleRollback: Schema.optional(ProjectTitleRollback),
     // Applied to the list as the server has it, so two clients' edits do not undo each other.
     trackFolders: Schema.optional(ProjectAddedFolders),
     untrackFolders: Schema.optional(Schema.Array(NonBlankString)),

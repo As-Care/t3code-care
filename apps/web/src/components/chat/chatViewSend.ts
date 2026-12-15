@@ -31,6 +31,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type ComposerThreadTarget,
+  undoRewindDraft,
   terminalContextDedupKey,
   useComposerDraftStore,
   DraftId,
@@ -175,9 +176,8 @@ export async function startFanoutThread(input: {
 }
 
 /**
- * Reverts the thread to before `message` and puts that message's text, mentions
- * and attachments back in the composer draft. Returns the restored prompt, or the
- * error to show; on error the draft is untouched.
+ * Restore the draft before waiting for the provider so the user can edit during
+ * reconnect. A failed rewind must not discard anything typed in the meantime.
  */
 export async function rewindToMessage(input: {
   readonly message: ChatMessage;
@@ -189,6 +189,7 @@ export async function rewindToMessage(input: {
   readonly checkpoint: ReturnType<typeof findRevertCheckpoint>;
   readonly draftTarget: ScopedThreadRef | DraftId;
   readonly composerHasPendingAttachments: boolean;
+  readonly onDraftReady: (prompt: string) => void;
   readonly createAssetUrl: Parameters<
     typeof prepareRevertedMessageAttachments
   >[0]["createAssetUrl"];
@@ -230,42 +231,6 @@ export async function rewindToMessage(input: {
         m(msg("Make room for this message's attachments in the composer before rewinding.")),
       );
     }
-    const commandId = CommandId.make(randomUUID());
-    const unrestored = await waitForRevertedMessage(
-      input.routeThreadRef,
-      input.turnCount,
-      commandId,
-      async () => {
-        const result = await input.revertThreadCheckpoint({
-          environmentId,
-          input: {
-            commandId,
-            threadId: input.threadId,
-            turnCount: input.turnCount,
-            restoreFiles: input.restoreFiles,
-            ...(input.checkpoint === undefined
-              ? {}
-              : { checkpointId: input.checkpoint.id, scopeId: input.checkpoint.scopeId }),
-          },
-        });
-        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-      },
-    );
-    if (unrestored.length > 0) {
-      toastManager.add({
-        type: "warning",
-        title: m(msg("Some repositories were not rewound")),
-        description: m(
-          msg`${plural(
-            { count: unrestored.length },
-            {
-              one: part`${{ repositories: unrestored.join(", ") }} had no snapshot from before these turns, so it keeps the changes. Check the uncommitted changes there.`,
-              other: part`${{ repositories: unrestored.join(", ") }} had no snapshot from before these turns, so they keep the changes. Check the uncommitted changes there.`,
-            },
-          )}`,
-        ),
-      });
-    }
     const images: ComposerImageAttachment[] = [];
     const restoredFiles: ComposerFileAttachment[] = [];
     const chipsByAttachmentId = new Map<string, string>();
@@ -305,7 +270,7 @@ export async function rewindToMessage(input: {
       }),
     );
     // Terminal excerpts go back as drafts; one the draft already holds keeps its chip.
-    const heldTerminalContexts = store.getComposerDraft(draftTarget)?.terminalContexts ?? [];
+    const heldTerminalContexts = draft?.terminalContexts ?? [];
     const terminalContexts: TerminalContextDraft[] = [];
     for (const candidate of message.context?.records ?? []) {
       const record = asKnownContextRecord(candidate);
@@ -327,7 +292,7 @@ export async function rewindToMessage(input: {
       );
     }
     // Diff comments go back as drafts; the store replaces by id, so a held id gets a fresh one.
-    const heldReviewComments = store.getComposerDraft(draftTarget)?.reviewComments ?? [];
+    const heldReviewComments = draft?.reviewComments ?? [];
     const reviewComments: ReviewCommentContext[] = [];
     for (const candidate of message.context?.records ?? []) {
       const record = asKnownContextRecord(candidate);
@@ -344,7 +309,7 @@ export async function rewindToMessage(input: {
         formatInlineContextReference(reviewCommentContextReference(restored)),
       );
     }
-    const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
+    const currentPrompt = draft?.prompt ?? "";
     const { prompt: restoredPrompt, mentions } = recallComposerMessage(message, attachmentChips);
     const nextPrompt =
       restoredPrompt.length === 0
@@ -372,7 +337,48 @@ export async function rewindToMessage(input: {
     }
     store.addImages(draftTarget, images, { allowDuplicates: true });
     store.addFiles(draftTarget, restoredFiles, { allowDuplicates: true });
-    return { error: null, prompt: nextPrompt };
+    const staged = store.getComposerDraft(draftTarget);
+    input.onDraftReady(nextPrompt);
+    const commandId = CommandId.make(randomUUID());
+    const unrestored = await waitForRevertedMessage(
+      input.routeThreadRef,
+      input.turnCount,
+      commandId,
+      async () => {
+        const result = await input.revertThreadCheckpoint({
+          environmentId,
+          input: {
+            commandId,
+            threadId: input.threadId,
+            turnCount: input.turnCount,
+            restoreFiles: input.restoreFiles,
+            ...(input.checkpoint === undefined
+              ? {}
+              : { checkpointId: input.checkpoint.id, scopeId: input.checkpoint.scopeId }),
+          },
+        });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      },
+    ).catch((error: unknown) => {
+      undoRewindDraft(draftTarget, draft, staged);
+      throw error;
+    });
+    if (unrestored.length > 0) {
+      toastManager.add({
+        type: "warning",
+        title: m(msg("Some repositories were not rewound")),
+        description: m(
+          msg`${plural(
+            { count: unrestored.length },
+            {
+              one: part`${{ repositories: unrestored.join(", ") }} had no snapshot from before these turns, so it keeps the changes. Check the uncommitted changes there.`,
+              other: part`${{ repositories: unrestored.join(", ") }} had no snapshot from before these turns, so they keep the changes. Check the uncommitted changes there.`,
+            },
+          )}`,
+        ),
+      });
+    }
+    return { error: null, prompt: store.getComposerDraft(draftTarget)?.prompt ?? "" };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : m(msg("Failed to revert thread state.")),

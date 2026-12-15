@@ -1,3 +1,4 @@
+import { SwarmLink } from "./SwarmLink";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -327,6 +328,12 @@ function UserVideoAttachment({
 export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const item = row.projectedItem?.item;
+  const hasSwarm =
+    item?.type === "user_message" &&
+    item.runId &&
+    ctx.runs.some(
+      (run) => run.id === item.runId && run.hasSwarm && run.userMessageId === item.messageId,
+    );
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   return (
     <>
@@ -335,6 +342,15 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
       ) : null}
       <UserMessageContent row={row} />
+      {(row.showSwarmLink || hasSwarm) && ctx.threadRef && item?.runId ? (
+        <SwarmLink
+          command
+          automatic={Boolean(hasSwarm)}
+          threadRef={ctx.threadRef}
+          sourceThreadId={item.threadId}
+          runId={item.runId}
+        />
+      ) : null}
     </>
   );
 }
@@ -478,9 +494,6 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
               alwaysVisible
             />
             <div className="flex items-center gap-0.5">
-              {typeof revertTurnCount === "number" && (
-                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
-              )}
               <MessageCopyButton text={text} variant="ghost" />
               {promptLink !== null && (
                 <MessageCopyButton
@@ -489,6 +502,9 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
                   icon={LinkIcon}
                   variant="ghost"
                 />
+              )}
+              {typeof revertTurnCount === "number" && (
+                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
               )}
             </div>
           </div>
@@ -1000,9 +1016,6 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         )}
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
-        {typeof revertTurnCount === "number" && (
-          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
-        )}
         {copyText && (
           <MessageCopyButton
             text={contextClipboardFragment ? copyText : plainText}
@@ -1023,6 +1036,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             icon={LinkIcon}
             variant="ghost"
           />
+        )}
+        {typeof revertTurnCount === "number" && (
+          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
         )}
       </div>
     </div>

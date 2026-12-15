@@ -1,3 +1,5 @@
+import { quotaAccounts } from "@t3tools/client-runtime/state/quotaProtection";
+import { QuotaAccountList } from "./QuotaProtection";
 import { usageLimitsShowUsedAtom } from "../../state/preferences";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -557,6 +559,7 @@ export function UsageLimitsSection({
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const accountsWithProtection = quotaAccounts(selected);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
@@ -565,7 +568,9 @@ export function UsageLimitsSection({
   const gt = useGT();
   return (
     <View className="gap-4">
-      {pools.length === 0 &&
+      <QuotaAccountList accounts={accountsWithProtection} />
+      {accountsWithProtection.length === 0 &&
+      pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
@@ -834,6 +839,13 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                 </Text>
               ) : null}
             </View>
+            <QuotaAccountList
+              accounts={quotaAccounts(selected).filter((item) =>
+                item.instances.some(
+                  (provider) => `${item.environmentId}:${provider.instanceId}` === account.key,
+                ),
+              )}
+            />
             <View className="gap-2 rounded-[24px] border-continuous bg-grouped-card p-4">
               <Text className="text-sm font-t3-medium text-foreground">
                 {account.environments.length

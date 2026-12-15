@@ -391,6 +391,30 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("pins the app signer and reserves notarization for a standalone DMG", () =>
+    Effect.gen(function* () {
+      const signing = { identity: "A".repeat(40), entitlementsPath: "entitlements.plist" };
+      const config = (target: string) =>
+        createBuildConfig("mac", target, "0.0.33", false, true, 8000, signing);
+      const dir = yield* config("dir");
+      const dmg = yield* config("dmg");
+      for (const build of [dir, dmg]) {
+        assert.include(build.mac as Record<string, unknown>, {
+          identity: signing.identity,
+          entitlements: signing.entitlementsPath,
+          forceCodeSigning: true,
+          notarize: false,
+        });
+        assert.nestedPropertyVal(build, "electronFuses.resetAdHocDarwinSignature", false);
+      }
+      assert.nestedPropertyVal(dir, "mac.timestamp", "none");
+      assert.notNestedProperty(dmg, "mac.timestamp");
+      assert.deepEqual((dmg.mac as Record<string, unknown>).target, ["dmg"]);
+      assert.include(dmg.dmg as Record<string, unknown>, { sign: true, writeUpdateInfo: false });
+      assert.isNull(dmg.publish);
+    }),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>

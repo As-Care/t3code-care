@@ -31,6 +31,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "subagents",
+  "swarm",
   "issue",
   "thread",
   "linked-thread",
@@ -95,6 +96,13 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  | {
+      id: `swarm:${string}`;
+      kind: "swarm";
+      sourceThreadId: ThreadId;
+      runId: RunId;
+      ordinal?: number;
+    }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -125,6 +133,22 @@ export type RightPanelSurface =
       runId: string;
       title: string;
     };
+
+export function isSwarmSurface(
+  surface: object,
+): surface is Extract<RightPanelSurface, { kind: "swarm" }> {
+  const { kind, id, sourceThreadId, runId, ordinal } = surface as Record<string, unknown>;
+  return (
+    kind === "swarm" &&
+    typeof sourceThreadId === "string" &&
+    sourceThreadId.trim().length > 0 &&
+    typeof runId === "string" &&
+    runId.trim().length > 0 &&
+    id === `swarm:${runId}` &&
+    (ordinal === undefined ||
+      (typeof ordinal === "number" && Number.isSafeInteger(ordinal) && ordinal > 0))
+  );
+}
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -210,11 +234,24 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "workflow-run"
+      | "swarm"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  openSwarm: (
+    ref: ScopedThreadRef,
+    sourceThreadId: ThreadId,
+    runId: RunId,
+    ordinal?: number,
+  ) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -340,6 +377,7 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "workflow-run"
+    | "swarm"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -762,6 +800,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     }
                     // Also drops kinds this build does not know, such as one a newer build saved.
                     if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
+                    if (surface.kind === "swarm" && !isSwarmSurface(surface)) return [];
                     if (surface.kind === "linked-thread") {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
@@ -1086,6 +1125,18 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             }
             return upsertSurface(current, singletonSurface(kind));
           }),
+        ),
+      openSwarm: (ref, sourceThreadId, runId, ordinal) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, {
+              id: `swarm:${runId}`,
+              kind: "swarm",
+              sourceThreadId,
+              runId,
+              ...(ordinal === undefined ? {} : { ordinal }),
+            }),
+          ),
         ),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>

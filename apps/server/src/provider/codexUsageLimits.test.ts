@@ -1,6 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
+import { applyUsageLimitsUpdate } from "@t3tools/provider-core/server/usageLimits";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -109,6 +110,23 @@ describe("codexRateLimitsToLimits", () => {
 });
 
 describe("codexRateLimitsToUpdate", () => {
+  it("keeps a weekly-only primary window on percent-only notifications", () => {
+    const previous = codexRateLimitsToLimits({
+      checkedAt,
+      snapshot: { primary: { usedPercent: 40, windowDurationMins: 10080 } },
+    });
+    const update = codexRateLimitsToUpdate({ primary: { usedPercent: 93 } });
+    expect(applyUsageLimitsUpdate({ previous, update: update!, checkedAt })?.windows).toEqual([
+      {
+        id: "primary",
+        label: "Weekly",
+        kind: "weekly",
+        windowDurationMins: 10080,
+        usedPercent: 93,
+      },
+    ]);
+  });
+
   it("carries only the windows the notification names", () => {
     expect(
       codexRateLimitsToUpdate({
@@ -171,7 +189,6 @@ describe("mergeCodexRateLimits", () => {
           kind: "session",
           label: "Session",
           usedPercent: 12,
-          windowDurationMins: 300,
         },
         {
           id: "individual",

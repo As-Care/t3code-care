@@ -1,5 +1,11 @@
 import {
   EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type ServerProvider,
+  type QuotaProtectionState,
   UsageDay,
   USAGE_CONTRACT_VERSION,
   type UsageModelFilter,
@@ -11,6 +17,14 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
+import type { EnvironmentPresentationWithProviders } from "./presentation.ts";
+import {
+  createQuotaPanel,
+  quotaModelTone,
+  quotaPolicyToSave,
+  quotaRuleChange,
+  quotaTone,
+} from "./quotaProtection.ts";
 import { refreshUsage, refreshUsageLimits } from "./usage.ts";
 
 const input = {
@@ -154,5 +168,165 @@ describe("limits refresh cooldown", () => {
     expect(await joined).toBe("new limits");
     expect(newCheck).toHaveBeenCalledTimes(1);
     expect(otherManual).not.toHaveBeenCalled();
+  });
+});
+
+describe("quota protection", () => {
+  const protection: QuotaProtectionState = {
+    accountKey: "shared",
+    revision: 1,
+    policy: {
+      enabled: true,
+      mode: "ask",
+      windows: [
+        { id: "gemini-5h", enabled: true, threshold: 20 },
+        { id: "gemini-weekly", enabled: true, threshold: 20 },
+        { id: "3p-5h", enabled: true, threshold: 20 },
+      ],
+    },
+    windows: [
+      { id: "gemini-5h", label: "Gemini · 5-hour", kind: "session", remaining: 20, exempt: false },
+      { id: "gemini-weekly", label: "Gemini · Weekly", kind: "weekly", exempt: false },
+      { id: "3p-5h", label: "Claude/GPT · 5-hour", kind: "session", remaining: 5, exempt: true },
+    ],
+    requests: [
+      {
+        id: "first",
+        threadId: ThreadId.make("chat"),
+        runId: RunId.make("first"),
+        model: "gemini-pro",
+        phase: "waiting",
+        reasons: ["gemini-5h", "gemini-weekly"],
+        canContinue: true,
+        canExempt: false,
+      },
+    ],
+  };
+  function provider(name: string, state = protection) {
+    return {
+      instanceId: ProviderInstanceId.make(name),
+      enabled: true,
+      driver: ProviderDriverKind.make("antigravity"),
+      status: "ready",
+      installed: true,
+      version: null,
+      checkedAt: "2026-10-25T00:00:00Z",
+      models: [],
+      skills: [],
+      slashCommands: [],
+      auth: { status: "authenticated" },
+      quotaProtection: state,
+    } satisfies ServerProvider;
+  }
+  function host(...providers: ServerProvider[]) {
+    return {
+      connection: { phase: "connected" },
+      entry: { target: { label: "Host" } },
+      serverConfig: { providers },
+    } as unknown as EnvironmentPresentationWithProviders;
+  }
+
+  it("keeps unknown and exempt model pools independent when another pool hits its threshold", () => {
+    expect(quotaTone(protection, "gemini-weekly")).toBe("unknown");
+    expect(quotaModelTone(provider("a"), "gemini-pro")).toBe("triggered");
+    expect(quotaModelTone(provider("a"), "claude-opus")).toBe("active");
+    expect(quotaModelTone(provider("a"), "unmapped")).toBe("unknown");
+    expect(
+      quotaModelTone(
+        provider("a", { ...protection, policy: { ...protection.policy, windows: [] } }),
+        "unmapped",
+      ),
+    ).toBe("off");
+  });
+
+  it("does not send an empty threshold or overwrite a newly discovered pool with a stale draft", () => {
+    const saved = protection.policy;
+    const cleared = quotaRuleChange(saved, "gemini-weekly", { threshold: 0 });
+    expect(quotaPolicyToSave(cleared, saved)).toBeNull();
+    const off = quotaRuleChange(cleared, "gemini-weekly", { enabled: false });
+    expect(quotaPolicyToSave(off, saved)).toEqual(
+      quotaRuleChange(saved, "gemini-weekly", { enabled: false }),
+    );
+    expect(quotaPolicyToSave(off, { ...saved, windows: saved.windows.slice(1) })).toBeNull();
+  });
+
+  it("groups concurrent tasks by environment and account without losing their issuing instance", () => {
+    const registry = AtomRegistry.make();
+    registries.push(registry);
+    const local = EnvironmentId.make("local");
+    const remote = EnvironmentId.make("remote");
+    const second = provider("b", {
+      ...protection,
+      requests: protection.requests.map((request) => ({
+        ...request,
+        id: "second",
+        runId: RunId.make("second"),
+      })),
+    });
+    const presentations = Atom.make(
+      new Map([
+        [local, host(provider("a"), second)],
+        [remote, host(provider("a"))],
+      ]),
+    );
+    const { panel, notices } = createQuotaPanel(presentations);
+    registry.mount(panel);
+    expect(
+      registry
+        .get(panel)
+        .map((account) => [
+          account.environmentId,
+          account.requests.map((request) => request.instanceId),
+        ]),
+    ).toEqual([
+      ["local", ["a", "b"]],
+      ["remote", ["a"]],
+    ]);
+    registry.set(panel, null);
+    registry.set(presentations, new Map([[local, host(provider("a"))]]));
+    expect(registry.get(panel)).toEqual([]);
+    const switched = provider("a", { ...protection, accountKey: "other" });
+    registry.set(presentations, new Map([[local, host(switched)]]));
+    expect(registry.get(panel)[0]?.state.accountKey).toBe("other");
+    registry.set(presentations, new Map());
+    expect(registry.get(panel)).toEqual([]);
+    registry.set(presentations, new Map([[local, host(switched)]]));
+    expect(registry.get(panel)[0]?.requests).toHaveLength(1);
+    const notice = provider("a", {
+      ...protection,
+      requests: protection.requests.map((request) => ({ ...request, phase: "notice" })),
+    });
+    registry.set(presentations, new Map([[local, host(notice)]]));
+    expect(registry.get(panel)).toEqual([]);
+    const [warn] = registry.get(notices);
+    expect(warn?.requests).toHaveLength(1);
+    registry.set(panel, warn!.key);
+    expect(registry.get(panel)).toEqual([warn]);
+    expect(registry.get(notices)).toEqual([]);
+    registry.set(presentations, new Map([[local, host(provider("a"))]]));
+    registry.set(panel, null);
+    registry.set(
+      presentations,
+      new Map([
+        [
+          local,
+          host(
+            provider("a"),
+            provider("b", {
+              ...protection,
+              requests: protection.requests.map((request) => ({
+                ...request,
+                id: "new",
+                phase: "notice",
+              })),
+            }),
+          ),
+        ],
+      ]),
+    );
+    expect(registry.get(panel)).toEqual([]);
+    expect(registry.get(notices)[0]?.requests.map((request) => request.id)).toEqual(["new"]);
+    registry.set(panel, warn!.key);
+    expect(registry.get(panel)[0]?.requests).toHaveLength(2);
   });
 });

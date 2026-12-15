@@ -172,6 +172,11 @@ export function useSidebarOutlines(input: {
       [...outlines.values()].map((outline) => [outline.group.id, outline]),
     ),
     toggleGroup,
+    revealGroup: (section: SidebarSection, groupId: string) => {
+      if (stored.includes(collapseKey(section, groupId)) !== startsCollapsed(section)) {
+        toggleGroup(section, groupId);
+      }
+    },
     // A collapsed group still shows the open thread's row, so settling it finds the thread after it.
     orderedThreadKeys: threadKeys.filter(
       (key) => key === routeKey || !outlines.get(key)?.collapsed,

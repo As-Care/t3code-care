@@ -21,14 +21,11 @@ const NAVIGATION_ENTRY_ICONS = {
 export function SidebarNavigationSettings() {
   const gt = useGT();
   const m = useMessages();
-  const setting = useSearchableSetting();
-  const [hidden, setHidden] = useHiddenNavigationEntries();
-  const visibleCount = OPTIONAL_NAVIGATION_ENTRIES.filter(
-    (entry) => !hidden.includes(entry),
-  ).length;
+  const setting = useSearchableSetting()("navigation-entries");
+  const { hidden, setHidden, visibleCount, reset } = useHiddenNavigationEntries();
   return (
     <SettingsRow
-      {...setting("navigation-entries")}
+      {...setting}
       devicePreference
       description={
         <T>
@@ -37,10 +34,10 @@ export function SidebarNavigationSettings() {
         </T>
       }
       resetAction={
-        hidden.length > 0 ? (
+        visibleCount > 0 ? (
           <SettingResetButton
-            ariaLabel={gt`Show all navigation entries`}
-            onClick={() => setHidden([])}
+            ariaLabel={gt`Reset ${{ title: setting.title }} to default`}
+            onClick={reset}
           />
         ) : null
       }

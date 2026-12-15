@@ -4,12 +4,14 @@ import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-groupi
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, useState } from "react";
+import { memo, useRef, useState, type PointerEvent } from "react";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { useProjectGroupUpdate, type useProjectPin } from "../../hooks/useProjectGroupUpdate";
+import { Input } from "../ui/input";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -43,6 +45,13 @@ export function sidebarFolderRowId(projectKey: string) {
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  projectActions: ReturnType<typeof useProjectPin>;
+  moving: boolean;
+  onDragPress:
+    | ((event: PointerEvent<HTMLButtonElement>, group: SidebarProjectSnapshot) => void)
+    | undefined;
+  editing: boolean;
+  onEdit: (key: string | null) => void;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onToggle: (group: SidebarProjectSnapshot) => void;
@@ -74,15 +83,26 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
+  if (props.editing) {
+    return <ProjectNameEditor group={group} onEdit={props.onEdit} />;
+  }
   const hasCount = collapsed && hiddenThreads.length > 0;
   return (
     <li
       data-testid="sidebar-project-folder"
       className="group/project-folder relative mt-2 list-none first:mt-0"
     >
+      {props.moving ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-1 top-0 h-0.5 rounded-full bg-info"
+        />
+      ) : null}
       <button
         type="button"
         data-sidebar-row={rowId}
+        onPointerDown={(event) => props.onDragPress?.(event, group)}
+        data-project-moving={props.moving || undefined}
         data-project-folder={group.projectKey}
         aria-expanded={!collapsed}
         onClick={() => props.onToggle(group)}
@@ -94,9 +114,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        className="flex h-8 w-full select-none data-project-moving:opacity-35 cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
       >
         <ProjectFavicon
+          defer
           project={group}
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
           className="size-4 shrink-0"
@@ -153,6 +174,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           rowId={rowId}
           open={menuOpen}
           onOpenChange={setMenuOpen}
+          projectActions={props.projectActions}
+          onRename={() => {
+            setMenuOpen(false);
+            props.onEdit(group.projectKey);
+          }}
           onOpenSettings={props.onOpenSettings}
         />
         <SharedTooltipTrigger
@@ -179,3 +205,61 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     </li>
   );
 });
+
+function selectProjectName(input: HTMLInputElement | null) {
+  if (!input) return;
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
+function ProjectNameEditor(props: {
+  group: SidebarProjectSnapshot;
+  onEdit: (key: string | null) => void;
+}) {
+  const gt = useGT();
+  const { renameProjectGroup } = useProjectGroupUpdate();
+  const composing = useRef(false);
+  const finished = useRef(false);
+  const { group } = props;
+  return (
+    <li className="mt-2 flex h-8 items-center gap-2.5 px-(--sidebar-row-content-inset) first:mt-0">
+      <ProjectFavicon
+        project={group}
+        fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+        className="size-4 shrink-0"
+      />
+      <Input
+        nativeInput
+        ref={selectProjectName}
+        size="sm"
+        aria-label={gt`Project name`}
+        defaultValue={group.displayName}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            finished.current = true;
+            props.onEdit(null);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={(event) => {
+          if (finished.current) return;
+          finished.current = true;
+          props.onEdit(null);
+          const name = event.currentTarget.value;
+          void renameProjectGroup(group, name, name.trim() !== group.displayName);
+        }}
+      />
+    </li>
+  );
+}

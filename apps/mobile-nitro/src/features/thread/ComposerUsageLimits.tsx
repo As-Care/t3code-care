@@ -1,8 +1,10 @@
+import { quotaThreshold } from "@t3tools/client-runtime/state/quotaProtection";
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type {
   EnvironmentId,
+  QuotaProtectionState,
   ServerProviderUsageWindow,
   ThreadId,
   UsageLimitsReport,
@@ -108,6 +110,13 @@ export function ComposerUsageLimits(props: {
             <AccountLimits
               key={account.id}
               account={account}
+              protection={
+                picks.config?.providers.find(
+                  (provider) =>
+                    provider.instanceId === account.instanceId &&
+                    provider.auth.email === account.email,
+                )?.quotaProtection
+              }
               environmentId={props.threadRef.environmentId}
               now={now}
               trailing={index === 0 ? close : null}
@@ -132,6 +141,7 @@ export function ComposerUsageLimits(props: {
 
 function AccountLimits(props: {
   readonly account: Account;
+  readonly protection?: QuotaProtectionState;
   readonly environmentId: EnvironmentId;
   readonly now: number;
   readonly trailing: ReactNode;
@@ -180,7 +190,13 @@ function AccountLimits(props: {
         </Text>
       ) : (
         account.limits.windows.map((window) => (
-          <WindowRow key={window.id} window={window} color={color} now={now} />
+          <WindowRow
+            key={window.id}
+            window={window}
+            color={color}
+            now={now}
+            threshold={props.protection ? quotaThreshold(props.protection, window.id) : undefined}
+          />
         ))
       )}
       {account.limits.externalUsage ? (
@@ -217,6 +233,7 @@ function InstanceLabel(props: { readonly value: string }) {
 
 function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
+  readonly threshold?: number;
   readonly color: string;
   readonly now: number;
 }) {
@@ -230,6 +247,8 @@ function WindowRow(props: {
   const tick = paceTickFraction(
     timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
   );
+  const threshold =
+    props.threshold === undefined ? null : usageLimitDisplayPercent(props.threshold, showUsed);
   const pace = paceOf(window, now);
   const resetsIn = resetLabels(window, now, m)?.full;
   // apps/mobile's fixed bg-red-500 / bg-amber-500, the same in light and dark.
@@ -267,6 +286,23 @@ function WindowRow(props: {
             <View layout={{ flex: tick }} />
             <View layout={{ width: 2 }} style={{ background: theme.foreground, cornerRadius: 1 }} />
             <View layout={{ flex: 1 - tick }} />
+          </View>
+        )}
+        {threshold === null ? null : (
+          <View
+            layout={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: 0,
+              right: 0,
+              flexDirection: "row",
+            }}
+            isUserInteractionEnabled={false}
+          >
+            <View layout={{ flex: threshold }} />
+            <View layout={{ width: 2 }} style={{ background: theme.danger, cornerRadius: 1 }} />
+            <View layout={{ flex: 100 - threshold }} />
           </View>
         )}
       </View>

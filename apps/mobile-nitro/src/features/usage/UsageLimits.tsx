@@ -1,3 +1,5 @@
+import { quotaAccounts } from "@t3tools/client-runtime/state/quotaProtection";
+import { QuotaAccountList } from "./QuotaProtection.tsx";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
@@ -397,10 +399,12 @@ export function UsageLimitsSection(props: {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const selected = selectPresentations(presentations, selectedEnvironmentIds);
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const accountsWithProtection = quotaAccounts(selected);
   const quotaSources = collectHttpQuotaSources(selected);
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
   const empty =
+    accountsWithProtection.length === 0 &&
     pools.length === 0 &&
     notices.length === 0 &&
     failedLabels.length === 0 &&
@@ -409,6 +413,7 @@ export function UsageLimitsSection(props: {
 
   return (
     <View layout={{ gap: 12, paddingTop: 12 }}>
+      <QuotaAccountList accounts={accountsWithProtection} />
       {empty ? (
         <Text
           fontSize={16}

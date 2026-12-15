@@ -1,3 +1,4 @@
+import { ComposerQuota } from "../usage/QuotaProtection.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import {
@@ -1375,6 +1376,16 @@ export function Composer(props: {
         >
           {advisory.message}
         </Text>
+      ) : null}
+      {picks.selection ? (
+        <ComposerQuota
+          environmentId={props.threadRef.environmentId}
+          threadId={props.threadRef.threadId}
+          provider={picks.config?.providers.find(
+            (provider) => provider.instanceId === picks.selection?.instanceId,
+          )}
+          model={picks.selection.model}
+        />
       ) : null}
       {modelUnavailable ? (
         <Pressable

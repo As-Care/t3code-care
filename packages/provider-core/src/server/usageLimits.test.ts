@@ -69,8 +69,37 @@ describe("applyUsageLimitsUpdate", () => {
     expect(next).not.toBe(published);
     expect(next).toEqual({
       checkedAt: "2026-09-03T12:00:05.000Z",
-      windows: [{ ...session, usedPercent: 55 }, weekly],
+      windows: [
+        { ...session, usedPercent: 55 },
+        { ...weekly, observedAt: checkedAt },
+      ],
     });
+    const late = applyUsageLimitsUpdate({
+      previous: next,
+      checkedAt: "2026-09-03T12:00:03.000Z",
+      update: {
+        windows: [
+          { ...session, usedPercent: 20 },
+          { ...weekly, usedPercent: 45 },
+        ],
+      },
+    });
+    expect(late?.windows).toEqual([
+      { ...session, usedPercent: 55 },
+      { ...weekly, usedPercent: 45, observedAt: "2026-09-03T12:00:03.000Z" },
+    ]);
+    const reset = applyUsageLimitsUpdate({
+      previous: next,
+      checkedAt: "2026-09-03T14:01:00.000Z",
+      update: { windows: [{ ...session, usedPercent: 1, resetsAt: "2026-09-03T19:00:00.000Z" }] },
+    });
+    expect(
+      applyUsageLimitsUpdate({
+        previous: reset,
+        checkedAt: "2026-09-03T14:02:00.000Z",
+        update: { windows: [{ ...session, usedPercent: 99 }] },
+      }),
+    ).toBe(reset);
   });
 });
 
@@ -107,7 +136,38 @@ describe("resolveUsageLimitsAfterProbe", () => {
   it("keeps the last good windows through a failed probe but not an unsupported one", () => {
     const failed = { checkedAt, windows: [], unavailable: { reason: "probeFailed" as const } };
     const unsupported = { checkedAt, windows: [], unavailable: { reason: "unsupported" as const } };
-    expect(resolveUsageLimitsAfterProbe({ published, probed: failed })).toBe(published);
+    const retained = resolveUsageLimitsAfterProbe({ published, probed: failed });
+    expect(retained).toEqual({ ...published, probeFailedAt: failed.checkedAt });
+    const confirmed = applyUsageLimitsUpdate({
+      previous: retained,
+      update: { windows: [weekly] },
+      checkedAt: "2026-09-03T12:00:10.000Z",
+    });
+    expect(confirmed?.windows).toEqual([{ ...session, observedAt: checkedAt }, weekly]);
+    expect(confirmed?.checkedAt).toBe("2026-09-03T12:00:10.000Z");
+    expect(
+      applyUsageLimitsUpdate({
+        previous: confirmed,
+        update: { windows: [weekly] },
+        checkedAt: "2026-09-03T12:00:11.000Z",
+      }),
+    ).toBe(confirmed);
+    const native = applyUsageLimitsUpdate({
+      previous: retained,
+      update: { windows: [{ ...weekly, usedPercent: 47 }] },
+      checkedAt: "2026-09-03T12:00:10.000Z",
+    });
+    expect(native?.probeFailedAt).toBe(checkedAt);
+    expect(native?.windows[0]?.observedAt).toBe(checkedAt);
+    const recovery = resolveUsageLimitsAfterProbe({
+      published: native,
+      probed: { ...published, checkedAt: "2026-09-03T12:00:06.000Z" },
+    });
+    expect(recovery?.windows).toEqual([
+      { ...session, observedAt: "2026-09-03T12:00:06.000Z" },
+      { ...weekly, usedPercent: 47 },
+    ]);
+    expect(recovery?.probeFailedAt).toBeUndefined();
     expect(resolveUsageLimitsAfterProbe({ published, probed: unsupported })).toBe(unsupported);
     expect(resolveUsageLimitsAfterProbe({ published: undefined, probed: failed })).toBe(failed);
   });

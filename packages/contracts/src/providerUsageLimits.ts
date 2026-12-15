@@ -18,6 +18,10 @@ export const ServerProviderUsageWindow = Schema.Struct({
   modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   providerIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+  /** Sparse reports keep the previous observation time on windows they did not update. */
+  observedAt: Schema.optional(IsoDateTime),
+  /** When combining logins, the last refresh may have failed for only this window. */
+  unconfirmed: Schema.optional(Schema.Literal(true)),
   resetsAt: Schema.optional(IsoDateTime),
   windowDurationMins: Schema.optional(NonNegativeInt),
 });
@@ -46,6 +50,10 @@ export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 /** Clear bars for unavailable accounts; retain last good bars after a failed probe. */
 export const ServerProviderUsageLimits = Schema.Struct({
   checkedAt: IsoDateTime,
+  /** A failed probe may retain older bars for display. */
+  probeFailedAt: Schema.optional(IsoDateTime),
+  /** Only known-good windows are included when part of a probe was unreadable. */
+  incomplete: Schema.optional(Schema.Literal(true)),
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
   /** A $0 monthly spend cap has no percentage, so it cannot be a window. */
   zeroSpendCap: Schema.optional(Schema.Boolean),

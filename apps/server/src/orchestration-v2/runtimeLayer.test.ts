@@ -8,6 +8,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as QuotaProtection from "../provider/QuotaProtection.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
@@ -93,6 +94,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
+import { makeCapturingCodexAdapter, type CapturedTurn } from "./testkit/CapturingCodexAdapter.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -1192,6 +1194,187 @@ const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerPlatformTest),
 );
+
+it.effect("holds the original turn across recovery and releases it only once on approval", () => {
+  const layerQuota = QuotaProtection.layer.pipe(
+    Layer.provide(
+      Layer.effect(
+        ProviderRegistry.ProviderRegistry,
+        Effect.map(ProviderRegistry.ProviderRegistry, (empty) => ({
+          ...empty,
+          getProviders: Effect.succeed([
+            {
+              ...modelSelection,
+              driver,
+              enabled: true,
+              installed: true,
+              version: null,
+              status: "ready" as const,
+              checkedAt: "1970-01-01T00:00:00.000Z",
+              models: [],
+              skills: [],
+              slashCommands: [],
+              auth: { status: "authenticated" as const, email: "owner@example.test" },
+              usageLimits: {
+                checkedAt: "1970-01-01T00:00:00.000Z",
+                windows: [
+                  {
+                    id: "primary",
+                    kind: "session" as const,
+                    label: "5h",
+                    usedPercent: 80,
+                    resetsAt: "1970-01-01T05:00:00.000Z",
+                  },
+                  {
+                    id: "secondary",
+                    kind: "weekly" as const,
+                    label: "Weekly",
+                    usedPercent: 85,
+                    resetsAt: "1970-01-08T00:00:00.000Z",
+                  },
+                ],
+              },
+            },
+          ]),
+        })),
+      ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
+    ),
+    Layer.provide(SqlitePersistence.layerMemory),
+  );
+  return Effect.gen(function* () {
+    const gate = yield* QuotaProtection.QuotaProtection;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+    const current = gate.getProviders.pipe(
+      Effect.map((providers) => providers[0]!.quotaProtection!),
+    );
+    const initial = yield* current;
+    const { instanceId } = modelSelection;
+    const { accountKey, revision } = initial;
+    const policy = { ...initial.policy, enabled: true };
+    assert.isTrue(yield* gate.setPolicy({ instanceId, accountKey, revision, policy }));
+    const dispatch = Effect.fn("test.quotaDispatch")(function* (key: string) {
+      const threadId = ThreadId.make(key);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(key + "-create"),
+        threadId,
+        projectId: ProjectId.make("quota-project"),
+        title: key,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(key + "-send"),
+        threadId,
+        messageId: MessageId.make(key + "-message"),
+        text: key,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      return threadId;
+    });
+    yield* seedProject({
+      projectId: ProjectId.make("quota-project"),
+      title: "Quota",
+      workspaceRoot: process.cwd(),
+      defaultModelSelection: modelSelection,
+      createdAt: "1970-01-01T00:00:00.000Z",
+    });
+    const captured = yield* Ref.make<readonly CapturedTurn[]>([]);
+    const adapter = makeCapturingCodexAdapter(captured, {
+      modelSelection,
+      response: "approved-once",
+    });
+    const open = vi
+      .spyOn(orchestrationAdapter, "openSession")
+      .mockImplementation(adapter.openSession);
+    yield* Effect.addFinalizer(() => Effect.sync(() => open.mockRestore()));
+    const first = yield* dispatch("quota-one");
+    const second = yield* dispatch("quota-two");
+    yield* worker.drain();
+    const before = yield* current;
+    assert.strictEqual(before.requests.length, 2);
+    assert.strictEqual(before.requests[0]?.phase, "waiting");
+    assert.deepStrictEqual(before.requests[0]?.reasons, ["primary", "secondary"]);
+    yield* recovery.reconcile("startup");
+    yield* outbox.reconcileAfterProcessLoss;
+    assert.deepStrictEqual((yield* current).requests, before.requests);
+    const request = before.requests.find((r) => r.threadId === first)!;
+    const answer = {
+      instanceId,
+      accountKey,
+      revision: before.revision,
+      requestId: request.id,
+      action: "continue" as const,
+    };
+    const approve = gate.resolve(answer, () => Effect.die("unexpected stop"));
+    const decisions = yield* Effect.all([approve, approve], { concurrency: "unbounded" });
+    assert.strictEqual(decisions.filter(Boolean).length, 1);
+    assert.deepStrictEqual(yield* Ref.get(captured), []);
+    const finished = yield* orchestrator.streamDomainEvents.pipe(
+      Stream.filter(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === request.runId &&
+          ["completed", "failed", "interrupted"].includes(event.payload.status),
+      ),
+      Stream.runHead,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* worker.drain();
+    yield* Fiber.join(finished);
+    const started = (yield* outbox.listByCommandId(CommandId.make("quota-one-send"))).find(
+      (effect) => effect.request.type === "provider-turn.start",
+    );
+    assert.strictEqual(started?.attemptCount, 1);
+    const approved = yield* orchestrator.getThreadProjection(first);
+    assert.strictEqual(approved.runs[0]?.status, "completed");
+    assert.deepStrictEqual(
+      approved.turnItems.flatMap((item) => (item.type === "assistant_message" ? [item.text] : [])),
+      ["approved-once"],
+    );
+    const pending = (yield* current).requests[0]!;
+    assert.strictEqual(pending.threadId, second);
+    assert.isTrue(
+      yield* gate.resolve(
+        { ...answer, requestId: pending.id, action: "stop" },
+        ({ threadId, runId }) =>
+          orchestrator
+            .dispatch({
+              type: "run.interrupt",
+              commandId: CommandId.make("stop-quota"),
+              threadId,
+              runId,
+              holdQueue: true,
+            })
+            .pipe(Effect.as(true), Effect.orDie),
+      ),
+    );
+    assert.isFalse(yield* gate.isParked(pending.runId));
+    yield* worker.drain();
+    yield* gate.reconcile;
+    assert.deepStrictEqual((yield* current).requests, []);
+    assert.deepStrictEqual(
+      (yield* Ref.get(captured)).map(({ threadId, text }) => [threadId, text]),
+      [[first, "quota-one"]],
+    );
+    assert.deepStrictEqual(
+      (yield* orchestrator.getThreadProjection(second)).messages.map((m) => m.text),
+      ["quota-two"],
+    );
+  }).pipe(Effect.provide(Layer.fresh(layerTest.pipe(Layer.provideMerge(layerQuota)))));
+});
 
 it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
   const seedFailingRollbackThread = (name: string) =>

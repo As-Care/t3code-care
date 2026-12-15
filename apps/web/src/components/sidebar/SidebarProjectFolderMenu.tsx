@@ -7,14 +7,15 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react";
 import {
   CopyIcon,
-  MoreVerticalIcon,
+  EllipsisIcon,
+  PencilIcon,
   PinIcon,
   PinOffIcon,
   SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
 
-import { useProjectPin } from "../../hooks/useProjectGroupUpdate";
+import type { useProjectPin } from "../../hooks/useProjectGroupUpdate";
 import { m } from "../../i18n/messages";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
@@ -31,14 +32,16 @@ import { toastManager } from "../ui/toast";
 
 export function SidebarProjectFolderMenu(props: {
   readonly group: SidebarProjectSnapshot;
+  readonly projectActions: ReturnType<typeof useProjectPin>;
   readonly rowId: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onRename: () => void;
   readonly onOpenSettings: (group: SidebarProjectSnapshot) => void;
 }) {
   const { group, rowId, open, onOpenChange, onOpenSettings } = props;
   const gt = useGT();
-  const { canPinProjectGroup, setProjectGroupPinned } = useProjectPin();
+  const { canPinProjectGroup, canRenameProjectGroup, setProjectGroupPinned } = props.projectActions;
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
     reportFailure: false,
   });
@@ -136,7 +139,7 @@ export function SidebarProjectFolderMenu(props: {
         }
         label={gt`More actions`}
       >
-        <MoreVerticalIcon aria-hidden />
+        <EllipsisIcon aria-hidden />
       </SharedTooltipTrigger>
       <MenuPopup align="end" side="bottom" sideOffset={4}>
         {canPin ? (
@@ -147,6 +150,14 @@ export function SidebarProjectFolderMenu(props: {
             </MenuItem>
             <MenuSeparator />
           </>
+        ) : null}
+        {canRenameProjectGroup(group) ? (
+          <MenuItem onClick={props.onRename}>
+            <PencilIcon aria-hidden />
+            <span>
+              <T>Rename project</T>
+            </span>
+          </MenuItem>
         ) : null}
         <MenuItem onClick={handleCopyProjectName}>
           <CopyIcon aria-hidden />

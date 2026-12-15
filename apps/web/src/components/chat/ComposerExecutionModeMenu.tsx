@@ -132,7 +132,7 @@ export const ComposerExecutionModeMenu = memo(function ComposerExecutionModeMenu
                   data-composer-execution-mode={activeOption.mode}
                   size="sm"
                   className={cn(
-                    "rounded-full bg-muted/65 px-2.5 text-xs hover:bg-muted data-popup-open:bg-muted",
+                    "rounded-full bg-muted/65 px-2.5 text-xs hover:bg-muted data-popup-open:bg-muted @max-[40rem]/composer-footer:size-7 @max-[40rem]/composer-footer:px-0",
                     isFullAccess &&
                       "bg-warning/15 text-warning-foreground hover:bg-warning/20 data-popup-open:bg-warning/20",
                   )}
@@ -147,8 +147,13 @@ export const ComposerExecutionModeMenu = memo(function ComposerExecutionModeMenu
             size="sm"
             className={isFullAccess ? "text-warning-foreground" : "text-current"}
           />
-          <span className="max-w-32 truncate">{activeOption.label}</span>
-          <ChevronDownIcon aria-hidden="true" className="size-3 opacity-60" />
+          <span className="max-w-32 truncate @max-[40rem]/composer-footer:hidden">
+            {activeOption.label}
+          </span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className="size-3 opacity-60 @max-[40rem]/composer-footer:hidden"
+          />
         </TooltipTrigger>
         <TooltipPopup side="top">
           {gt`Permissions: ${{ mode: activeOption.label }}. ${{ description: activeOption.description }}`}

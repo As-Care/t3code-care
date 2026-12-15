@@ -4765,6 +4765,55 @@ composerDraftLoadedState = partializeComposerDraftStoreState(composerDraftStore.
 
 export const useComposerDraftStore = composerDraftStore;
 
+export function undoRewindDraft(
+  target: ComposerThreadTarget,
+  before: ComposerThreadDraftState | null,
+  staged: ComposerThreadDraftState | null,
+): void {
+  if (!staged || staged === before) return;
+  composerDraftStore.setState((state) => {
+    const key = resolveComposerDraftKey(state, target);
+    if (!key) return state;
+    const current = state.draftsByThreadKey[key];
+    // Uploads and image persistence can finish without the user editing the draft.
+    if (
+      !current ||
+      current.prompt !== staged.prompt ||
+      current.images !== staged.images ||
+      current.files.length !== staged.files.length ||
+      current.files.some(
+        (file, i) => file.id !== staged.files[i]?.id || file.file !== staged.files[i]?.file,
+      ) ||
+      current.terminalContexts !== staged.terminalContexts ||
+      current.reviewComments !== staged.reviewComments ||
+      current.threadContexts !== staged.threadContexts ||
+      current.environmentContexts !== staged.environmentContexts
+    )
+      return state;
+
+    const original = before ?? EMPTY_THREAD_DRAFT;
+    const addedImages = current.images.slice(original.images.length);
+    for (const image of addedImages) revokeObjectPreviewUrl(image.previewUrl);
+    const removed = new Set(addedImages.map((image) => image.id));
+    const restored = {
+      ...current,
+      prompt: original.prompt,
+      images: original.images,
+      files: current.files.slice(0, original.files.length),
+      persistedAttachments: current.persistedAttachments.filter(({ id }) => !removed.has(id)),
+      nonPersistedImageIds: current.nonPersistedImageIds.filter((id) => !removed.has(id)),
+      terminalContexts: original.terminalContexts,
+      reviewComments: original.reviewComments,
+      threadContexts: original.threadContexts,
+      environmentContexts: original.environmentContexts,
+    };
+    const draftsByThreadKey = { ...state.draftsByThreadKey };
+    if (shouldRemoveDraft(restored)) delete draftsByThreadKey[key];
+    else draftsByThreadKey[key] = restored;
+    return { draftsByThreadKey };
+  });
+}
+
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;

@@ -158,7 +158,7 @@ export const make = Effect.gen(function* () {
     `,
   });
 
-  const upsertRow = (row: ProjectRow) =>
+  const upsertRow = (row: ProjectRow, restoreDefaultTitle = false) =>
     encodeRow(row).pipe(
       Effect.flatMap(
         (encoded) => sql`
@@ -201,11 +201,12 @@ export const make = Effect.gen(function* () {
           ON CONFLICT (project_id)
           DO UPDATE SET
             title = CASE
-              WHEN projection_projects.has_custom_title = 1 AND excluded.has_custom_title = 0
+              WHEN ${restoreDefaultTitle ? 0 : 1} AND projection_projects.has_custom_title = 1 AND excluded.has_custom_title = 0
                 THEN projection_projects.title
               ELSE excluded.title
             END,
-            has_custom_title = MAX(projection_projects.has_custom_title, excluded.has_custom_title),
+            has_custom_title = CASE WHEN ${restoreDefaultTitle ? 1 : 0} THEN 0
+              ELSE MAX(projection_projects.has_custom_title, excluded.has_custom_title) END,
             workspace_root = excluded.workspace_root,
             default_model_selection_json = excluded.default_model_selection_json,
             default_thread_env_mode = excluded.default_thread_env_mode,
@@ -299,25 +300,32 @@ export const make = Effect.gen(function* () {
         }).pipe(mapError("apply"));
       }
       const payload = event.payload;
-      yield* upsertRow({
-        ...row,
-        ...(payload.title === undefined ? {} : { title: payload.title, hasCustomTitle: true }),
-        ...(payload.workspaceRoot === undefined ? {} : { workspaceRoot: payload.workspaceRoot }),
-        ...(payload.defaultModelSelection === undefined
-          ? {}
-          : { defaultModelSelection: payload.defaultModelSelection }),
-        ...(payload.defaultThreadEnvMode === undefined
-          ? {}
-          : { defaultThreadEnvMode: payload.defaultThreadEnvMode }),
-        ...(payload.autoPull === undefined ? {} : { autoPull: payload.autoPull }),
-        ...(payload.faviconPath === undefined ? {} : { faviconPath: payload.faviconPath }),
-        ...(payload.projectIcon === undefined ? {} : { projectIcon: payload.projectIcon }),
-        ...(payload.scripts === undefined ? {} : { scripts: payload.scripts }),
-        ...(payload.trackedFolders === undefined ? {} : { trackedFolders: payload.trackedFolders }),
-        ...(payload.pinnedAt === undefined ? {} : { pinnedAt: payload.pinnedAt }),
-        ...(payload.archivedAt === undefined ? {} : { archivedAt: payload.archivedAt }),
-        updatedAt: payload.updatedAt,
-      }).pipe(mapError("apply"));
+      yield* upsertRow(
+        {
+          ...row,
+          ...(payload.title === undefined
+            ? {}
+            : { title: payload.title, hasCustomTitle: !payload.restoreDefaultTitle }),
+          ...(payload.workspaceRoot === undefined ? {} : { workspaceRoot: payload.workspaceRoot }),
+          ...(payload.defaultModelSelection === undefined
+            ? {}
+            : { defaultModelSelection: payload.defaultModelSelection }),
+          ...(payload.defaultThreadEnvMode === undefined
+            ? {}
+            : { defaultThreadEnvMode: payload.defaultThreadEnvMode }),
+          ...(payload.autoPull === undefined ? {} : { autoPull: payload.autoPull }),
+          ...(payload.faviconPath === undefined ? {} : { faviconPath: payload.faviconPath }),
+          ...(payload.projectIcon === undefined ? {} : { projectIcon: payload.projectIcon }),
+          ...(payload.scripts === undefined ? {} : { scripts: payload.scripts }),
+          ...(payload.trackedFolders === undefined
+            ? {}
+            : { trackedFolders: payload.trackedFolders }),
+          ...(payload.pinnedAt === undefined ? {} : { pinnedAt: payload.pinnedAt }),
+          ...(payload.archivedAt === undefined ? {} : { archivedAt: payload.archivedAt }),
+          updatedAt: payload.updatedAt,
+        },
+        payload.title !== undefined && payload.restoreDefaultTitle,
+      ).pipe(mapError("apply"));
     },
   );
 
