@@ -52,6 +52,7 @@ import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as ServerConfig from "./config.ts";
+import { sub2ApiHome } from "./provider/sub2ApiHome.ts";
 import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
@@ -943,7 +944,7 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -953,10 +954,36 @@ const make = Effect.gen(function* () {
     providers: managedProviders,
     summary: managedPolicy,
   } = yield* ManagedPolicy.ManagedPolicy;
+  // History, terminal and usage readers consume settings directly, outside the running driver.
+  const withRelayHomes = (settings: ServerSettings) => {
+    let instances: Record<string, ProviderInstanceConfig> | undefined;
+    for (const [id, instance] of Object.entries(settings.providerInstances)) {
+      const { config, driver } = instance;
+      if (
+        (driver !== "codex" && driver !== "claudeAgent") ||
+        !config ||
+        typeof config !== "object" ||
+        !("sub2apiUrl" in config)
+      )
+        continue;
+      instances ??= { ...settings.providerInstances };
+      instances[id] = {
+        ...instance,
+        config: {
+          ...config,
+          homePath: sub2ApiHome(pathService, stateDir, driver, id),
+          ...(driver === "codex" ? { shadowHomePath: "", setupMode: "existing" } : {}),
+        },
+      };
+    }
+    return instances
+      ? { ...settings, providerInstances: instances as ServerSettings["providerInstances"] }
+      : settings;
+  };
   // Locks are laid over every settings value that leaves this service, never persisted.
   const toEffective = (settings: ServerSettings) =>
     resolveTextGenerationProvider(
-      managedProviders.applyLimits(managed.applyLocks(settings)),
+      managedProviders.applyLimits(managed.applyLocks(withRelayHomes(settings))),
       managedProviders.isDriverAllowed,
     );
   const writeSemaphore = yield* Semaphore.make(1);

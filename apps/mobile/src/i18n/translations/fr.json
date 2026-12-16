@@ -10364,6 +10364,13 @@
   "d434264a12bbb47c": "Autres modèles",
   "8fd193dc021bfb86": "Quota d’utilisation des modèles tiers comme Claude, GPT et Gemini.",
   "0f3a7823d6ec8641": [["provider"], " sur ", ["environment"]],
+  "824217f9a8d8cc7f": "Solde",
+  "91f6e6974218c9ea": "Quota restant de la clé",
+  "c5dd3e462b190d96": "Quota restant du forfait",
+  "449d7c48b8113f6a": "Aujourd’hui",
+  "4cce60b2b85c5fb0": "Requêtes",
+  "f22f04439026c7a9": "Jetons",
+  "e3d2dd045b3c88f2": "Expiration",
   "bab82f0afb2e27af": "Autorisez l'accès à l'utilisation pour afficher les limites de cet agent.",
   "8d4299c18369f2e4": "Ce compte n’a pas de limites d’abonnement.",
   "b44af9ec1c794684": "Impossible de lire les limites.",
@@ -14207,5 +14214,7 @@
   "1e2d0148770e6481": "Le compte a changé. Revenez au compte d’origine ou arrêtez la tâche.",
   "7bb746649a8d246c": "Cette tâche est toujours en cours et peut consommer davantage de quota.",
   "3c07b7422c033287": "Continuer peut entamer votre quota réservé.",
-  "9d1035779607913c": "Impossible d’appliquer cette modification. Actualisez et réessayez."
+  "9d1035779607913c": "Impossible d’appliquer cette modification. Actualisez et réessayez.",
+  "26b83ed7c34d31df": "L’autorisation de ce compte a peut-être expiré. Reconnectez-vous pour continuer.",
+  "29a0f1296be6f8b4": "L’autorisation de ce compte a peut-être expiré. Reconnectez-vous pour continuer."
 }

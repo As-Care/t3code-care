@@ -10243,6 +10243,13 @@
   "d434264a12bbb47c": "Andra modeller",
   "8fd193dc021bfb86": "Användningskvot för tredjepartsmodeller som Claude, GPT och Gemini.",
   "0f3a7823d6ec8641": [["provider"], " på ", ["environment"]],
+  "824217f9a8d8cc7f": "Saldo",
+  "91f6e6974218c9ea": "Återstående nyckelkvot",
+  "c5dd3e462b190d96": "Återstående plankvot",
+  "449d7c48b8113f6a": "I dag",
+  "4cce60b2b85c5fb0": "Anrop",
+  "f22f04439026c7a9": "Token",
+  "e3d2dd045b3c88f2": "Går ut",
   "bab82f0afb2e27af": "Tillåt användningsåtkomst för att visa agentens gränser.",
   "8d4299c18369f2e4": "Det här kontot har inga prenumerationsgränser.",
   "b44af9ec1c794684": "Kunde inte läsa gränser.",
@@ -14020,5 +14027,7 @@
   "1e2d0148770e6481": "Kontot har ändrats. Byt tillbaka till det ursprungliga kontot eller stoppa uppgiften.",
   "7bb746649a8d246c": "Uppgiften körs fortfarande och kan förbruka mer av kvoten.",
   "3c07b7422c033287": "Om du fortsätter kan den reserverade kvoten användas.",
-  "9d1035779607913c": "Det gick inte att tillämpa ändringen. Uppdatera och försök igen."
+  "9d1035779607913c": "Det gick inte att tillämpa ändringen. Uppdatera och försök igen.",
+  "26b83ed7c34d31df": "Det här kontots auktorisering kan ha gått ut. Logga in igen för att fortsätta.",
+  "29a0f1296be6f8b4": "Det här kontots auktorisering kan ha gått ut. Logga in igen för att fortsätta."
 }

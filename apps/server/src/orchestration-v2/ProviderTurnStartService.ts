@@ -1,4 +1,9 @@
-import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
+import {
+  PROVIDER_SESSION_OPEN_FAILURE_ERROR_CODE,
+  PROVIDER_SIGN_IN_REQUIRED_ERROR_CODE,
+  WORKSPACE_MISSING_ERROR_CODE,
+  missingWorkspaceMessage,
+} from "@t3tools/contracts";
 import { swarmCommand } from "@t3tools/shared/swarmMessage";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -1547,7 +1552,9 @@ export const layer: Layer.Layer<
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
-            : {}),
+            : requiresSignIn
+              ? { code: PROVIDER_SIGN_IN_REQUIRED_ERROR_CODE }
+              : { code: PROVIDER_SESSION_OPEN_FAILURE_ERROR_CODE }),
         });
         return;
       }

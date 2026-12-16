@@ -36,6 +36,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
+  [WS_METHODS.serverProbeSub2Api]: AuthProvidersManageScope,
   [WS_METHODS.serverSetQuotaProtection]: AuthProvidersManageScope,
   [WS_METHODS.serverResolveQuotaProtection]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,

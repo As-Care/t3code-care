@@ -625,6 +625,38 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("isolates relay transcripts and strips saved keys from client settings and disk", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      for (const driver of ["codex", "claudeAgent"]) {
+        const instanceId = ProviderInstanceId.make(driver + "_relay");
+        const saved = yield* service.updateProviderInstance({
+          operation: "create",
+          instanceId,
+          instance: {
+            driver: ProviderDriverKind.make(driver),
+            enabled: true,
+            config: { sub2apiUrl: "https://relay.test", sub2apiKey: "dummy-relay-key" },
+          },
+        });
+        assert.deepInclude(saved.providerInstances[instanceId]?.config, {
+          sub2apiKey: "dummy-relay-key",
+          homePath: path.join(config.stateDir, "sub2api", driver, "instance-" + instanceId),
+        });
+        const client = ServerSettingsModule.redactServerSettingsForClient(saved, {
+          secretReferences: true,
+        });
+        assert.deepInclude(client.providerInstances[instanceId]?.config, {
+          sub2apiKey: SECRET_REDACTED,
+        });
+        assert.notInclude(yield* fs.readFileString(config.settingsPath), "dummy-relay-key");
+      }
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect(
     "uses the same secret lifecycle for provider config, environment, host tokens, and quota keys",
     () =>

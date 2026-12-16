@@ -25228,5 +25228,28 @@
   "1d794a06038cdfb4": "Ochrona włączona",
   "2df25c5ea5d80eaa": "Blisko progu",
   "b6ad86ad9daba9f4": "Ochrona limitu zadziałała",
-  "2551c0a8344dd46f": "Miesięczny limit kredytów"
+  "2551c0a8344dd46f": "Miesięczny limit kredytów",
+  "824217f9a8d8cc7f": "Saldo",
+  "91f6e6974218c9ea": "Pozostały limit klucza",
+  "c5dd3e462b190d96": "Pozostały limit planu",
+  "4cce60b2b85c5fb0": "Żądania",
+  "e3d2dd045b3c88f2": "Wygasa",
+  "6b268e06ed44479c": "Relay",
+  "4b59c384380e035d": "Edytuj połączenie",
+  "41aa7fd5ba30b180": "Połącz z Sub2API",
+  "a871fdc571f7c9a3": "Połączono",
+  "9f687597f1d07fd4": "Połączono. Brak danych o użyciu.",
+  "8db5b8b1827d098a": "Sub2API odrzuciło ten klucz API.",
+  "2bf48b2ce90f7c0f": "Nie udało się połączyć. Sprawdź adres URL i klucz API.",
+  "ecea0195303bda42": "Testowanie…",
+  "044b2cc9f591b198": "Testuj połączenie",
+  "9f1811ce8d529b68": "Podaj adres HTTP lub HTTPS bez danych logowania, zapytania ani fragmentu.",
+  "1b494d61315360ea": "Rozumiem, że HTTP przesyła mój klucz API i rozmowy bez szyfrowania.",
+  "326f817958ad235f": [
+    "Autoryzacja dla ",
+    ["provider"],
+    " mogła wygasnąć. Zaloguj się ponownie, aby kontynuować."
+  ],
+  "26b83ed7c34d31df": "Autoryzacja tego konta mogła wygasnąć. Zaloguj się ponownie, aby kontynuować.",
+  "32111e0efc4c768e": "Zaloguj się ponownie"
 }

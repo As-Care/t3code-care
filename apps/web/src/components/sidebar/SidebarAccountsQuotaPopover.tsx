@@ -43,7 +43,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { deriveLockedProvider, resolveComposerProviderSelection } from "../ChatView.logic";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { ProviderInstanceIcon, resolveProviderIconDriverKind } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -128,7 +128,7 @@ interface QuotaSummaryBucket {
   readonly windows: ReadonlyArray<QuotaSummaryWindow>;
 }
 
-type DriverFilter = "all" | "antigravity" | "codex";
+type DriverFilter = "all" | "antigravity" | "codex" | "claudeAgent" | "sub2api";
 type ViewMode = "cards" | "list";
 
 function maskEmail(email: string): string {
@@ -209,7 +209,12 @@ function compactWindowLabel(
     .replace(/\b5-hour\b/gi, "5H")
     .replace(/\s+/g, " ")
     .trim();
-  if (driver === "codex" && cleaned && !/^gpt\b/i.test(cleaned)) {
+  if (
+    driver === "codex" &&
+    !window.id.startsWith("sub2api:") &&
+    cleaned &&
+    !/^gpt\b/i.test(cleaned)
+  ) {
     return `GPT ${cleaned}`;
   }
   return cleaned;
@@ -254,7 +259,7 @@ function summarizeQuotaBuckets(
   gt: ReturnType<typeof useGT>,
 ): ReadonlyArray<QuotaSummaryBucket> {
   if (windows.length === 0) return [];
-  if (driver === "codex") {
+  if (driver === "codex" && !windows.some((window) => window.id.startsWith("sub2api:"))) {
     return [
       {
         key: "gpt",
@@ -672,7 +677,11 @@ function AccountQuotaItem(props: {
   const canRefresh = useAtomValue(
     serverEnvironment.refreshProviders.permissionAtom(entry.environmentId),
   );
-  const driverLabel = providerClients.get(provider.driver)?.label ?? String(provider.driver);
+  const isSub2Api = provider.auth.type === "sub2api";
+  const driverLabel = isSub2Api
+    ? "Sub2API"
+    : (providerClients.get(provider.driver)?.label ?? String(provider.driver));
+  const iconDriverKind = resolveProviderIconDriverKind(provider.driver, isSub2Api);
   const windows = provider.usageLimits?.windows ?? [];
   const notice = provider.usageLimits ? limitsNotice(provider.usageLimits, m) : null;
   const isRefreshingThis = useAccountsQuotaDialogStore((state) => state.refreshes.has(entry.key));
@@ -685,7 +694,7 @@ function AccountQuotaItem(props: {
 
   const handleRefreshOne = () => onRefreshOne(entry);
   const collapsedCodexPlanLabel =
-    !isExpanded && provider.driver === "codex" ? entry.planLabel : null;
+    !isExpanded && provider.driver === "codex" && !isSub2Api ? entry.planLabel : null;
 
   return (
     <div
@@ -725,7 +734,7 @@ function AccountQuotaItem(props: {
                   )}
                 />
                 <ProviderInstanceIcon
-                  driverKind={provider.driver}
+                  driverKind={iconDriverKind}
                   displayName={entry.displayName}
                   accentColor={provider.accentColor}
                   showBadge={Boolean(provider.displayName)}
@@ -856,6 +865,11 @@ function AccountQuotaItem(props: {
             />
           ) : null}
 
+          {windows.length > 0 && provider.usageLimits?.sub2api ? (
+            <div className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 text-2xs text-foreground tabular-nums">
+              {notice}
+            </div>
+          ) : null}
           {windows.length > 0 ? (
             <div
               className={cn(
@@ -877,6 +891,10 @@ function AccountQuotaItem(props: {
                   now={now}
                 />
               ))}
+            </div>
+          ) : provider.usageLimits?.sub2api && notice ? (
+            <div className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-2 text-2xs text-foreground tabular-nums">
+              {notice}
             </div>
           ) : (
             <div className="rounded-lg border border-dashed border-border/60 px-2.5 py-2 text-2xs text-muted-foreground">
@@ -960,11 +978,15 @@ function AccountsQuotaOverview(props: {
       const isPrimaryQuotaDriver =
         provider.driver === "antigravity" ||
         provider.driver === "codex" ||
+        provider.auth.type === "sub2api" ||
         provider.quotaProtection !== undefined ||
         (provider.usageLimits !== undefined &&
           (provider.usageLimits.windows.length > 0 || entryKey === activeTargetKey));
       if (!isPrimaryQuotaDriver) continue;
-      const driverLabel = providerClients.get(provider.driver)?.label ?? String(provider.driver);
+      const isSub2Api = provider.auth.type === "sub2api";
+      const driverLabel = isSub2Api
+        ? "Sub2API"
+        : (providerClients.get(provider.driver)?.label ?? String(provider.driver));
       const displayName = provider.displayName?.trim() || driverLabel;
       const email = provider.auth.email?.trim() || null;
       const rawPlanLabel = provider.auth.label?.trim() || provider.auth.type?.trim() || null;
@@ -1041,18 +1063,36 @@ function AccountsQuotaOverview(props: {
   const antigravityCount = allEntries.filter(
     (entry) => entry.provider.driver === "antigravity",
   ).length;
-  const codexCount = allEntries.filter((entry) => entry.provider.driver === "codex").length;
+  const codexCount = allEntries.filter(
+    (entry) => entry.provider.driver === "codex" && entry.provider.auth.type !== "sub2api",
+  ).length;
+  const claudeCount = allEntries.filter(
+    (entry) => entry.provider.driver === "claudeAgent" && entry.provider.auth.type !== "sub2api",
+  ).length;
+  const sub2ApiCount = allEntries.filter((entry) => entry.provider.auth.type === "sub2api").length;
 
   const query = search.trim().toLowerCase();
   const filteredEntries = allEntries.filter((entry) => {
     if (driverFilter === "antigravity" && entry.provider.driver !== "antigravity") return false;
-    if (driverFilter === "codex" && entry.provider.driver !== "codex") return false;
+    if (
+      driverFilter === "codex" &&
+      (entry.provider.driver !== "codex" || entry.provider.auth.type === "sub2api")
+    )
+      return false;
+    if (
+      driverFilter === "claudeAgent" &&
+      (entry.provider.driver !== "claudeAgent" || entry.provider.auth.type === "sub2api")
+    )
+      return false;
+    if (driverFilter === "sub2api" && entry.provider.auth.type !== "sub2api") return false;
     if (!query) return true;
     const driverLabel =
       providerClients.get(entry.provider.driver)?.label ?? String(entry.provider.driver);
     return (
       entry.displayName.toLowerCase().includes(query) ||
       (entry.email?.toLowerCase().includes(query) ?? false) ||
+      (entry.provider.auth.label?.toLowerCase().includes(query) ?? false) ||
+      (entry.provider.auth.endpoint?.toLowerCase().includes(query) ?? false) ||
       driverLabel.toLowerCase().includes(query) ||
       String(entry.provider.instanceId).toLowerCase().includes(query)
     );
@@ -1173,6 +1213,35 @@ function AccountsQuotaOverview(props: {
               )}
             >
               {`Codex ${codexCount}`}
+            </button>
+          ) : null}
+          {claudeCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setDriverFilter("claudeAgent")}
+              className={cn(
+                "cursor-pointer rounded px-2 py-0.5 font-medium transition-colors",
+                driverFilter === "claudeAgent"
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {`Claude ${claudeCount}`}
+            </button>
+          ) : null}
+          {sub2ApiCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => setDriverFilter("sub2api")}
+              className={cn(
+                "cursor-pointer rounded px-2 py-0.5 font-medium transition-colors",
+                driverFilter === "sub2api"
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
+              {`Sub2API ${sub2ApiCount}`}
             </button>
           ) : null}
         </div>

@@ -10319,6 +10319,13 @@
   "d434264a12bbb47c": "Otros modelos",
   "8fd193dc021bfb86": "Asignación de uso para modelos de terceros como Claude, GPT y Gemini.",
   "0f3a7823d6ec8641": [["provider"], " en ", ["environment"]],
+  "824217f9a8d8cc7f": "Saldo",
+  "91f6e6974218c9ea": "Cuota restante de la clave",
+  "c5dd3e462b190d96": "Cuota restante del plan",
+  "449d7c48b8113f6a": "Hoy",
+  "4cce60b2b85c5fb0": "Solicitudes",
+  "f22f04439026c7a9": "Tokens",
+  "e3d2dd045b3c88f2": "Caduca",
   "bab82f0afb2e27af": "Permite el acceso al uso para mostrar los límites de este agente.",
   "8d4299c18369f2e4": "Esta cuenta no tiene límites de suscripción.",
   "b44af9ec1c794684": "No se pudieron leer los límites.",
@@ -14166,5 +14173,7 @@
   "1e2d0148770e6481": "La cuenta ha cambiado. Vuelve a la cuenta original o detén la tarea.",
   "7bb746649a8d246c": "Esta tarea sigue en curso y puede consumir más cuota.",
   "3c07b7422c033287": "Si continúas, podrías consumir la cuota reservada.",
-  "9d1035779607913c": "No se pudo aplicar el cambio. Actualiza e inténtalo de nuevo."
+  "9d1035779607913c": "No se pudo aplicar el cambio. Actualiza e inténtalo de nuevo.",
+  "26b83ed7c34d31df": "Es posible que la autorización de esta cuenta haya expirado. Vuelve a iniciar sesión para continuar.",
+  "29a0f1296be6f8b4": "Es posible que la autorización de esta cuenta haya expirado. Vuelve a iniciar sesión para continuar."
 }

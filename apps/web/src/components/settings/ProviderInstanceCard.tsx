@@ -1,3 +1,4 @@
+import { Sub2ApiDialog } from "./Sub2ApiDialog";
 import { Spinner } from "~/components/ui/spinner";
 
 import {
@@ -63,7 +64,7 @@ import {
   seedRowsDraft,
 } from "./ProviderSettingsForm";
 import { ProviderModelsSection } from "./ProviderModelsSection";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { ProviderInstanceIcon, resolveProviderIconDriverKind } from "../chat/ProviderInstanceIcon";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
@@ -869,6 +870,8 @@ export function ProviderInstanceCard({
 }: ProviderInstanceCardProps) {
   const gt = useGT();
   const m = useMessages();
+  const relayUrl = readConfigString(instance.config, "sub2apiUrl");
+  const [editingRelay, setEditingRelay] = useState(false);
   const enabled = projectOverride?.effectiveEnabled ?? resolveProviderInstanceEnabled(instance);
   const effectiveProvider = liveProvider && { ...liveProvider, enabled };
   const compatibility = enabled ? liveProvider?.compatibilityAdvisory : undefined;
@@ -1063,9 +1066,10 @@ export function ProviderInstanceCard({
     updateEnvironment(providerEnvironmentWithoutNames(instance.environment, new Set([field.name])));
   };
 
+  const isSub2Api = Boolean(relayUrl) || liveProvider?.auth.type === "sub2api";
   const titleIconNode = (
     <ProviderInstanceIcon
-      driverKind={driverKind ?? instance.driver}
+      driverKind={resolveProviderIconDriverKind(driverKind ?? instance.driver, isSub2Api)}
       displayName={displayName}
       accentColor={accentColor}
       acpRegistryAgentId={
@@ -1465,6 +1469,54 @@ export function ProviderInstanceCard({
             </div>
           }
         />
+        {relayUrl && environmentId ? (
+          <SettingsRow
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- Product name.
+            title="Sub2API"
+            description={relayUrl}
+            control={
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={readOnly || instanceLocks?.configKeys.has("sub2apiUrl")}
+                onClick={() => setEditingRelay(true)}
+              >
+                <T>Edit connection</T>
+              </Button>
+            }
+          />
+        ) : null}
+        {editingRelay && relayUrl && environmentId ? (
+          <Sub2ApiDialog
+            key={`${environmentId}:${instanceId}`}
+            environmentId={environmentId}
+            driver={instance.driver}
+            name={displayName}
+            initialUrl={relayUrl}
+            initialModel={readConfigString(instance.config, "sub2apiModel")}
+            onClose={() => setEditingRelay(false)}
+            onSave={(name, config) =>
+              onUpdate({
+                ...instance,
+                displayName: name,
+                config: {
+                  ...(typeof instance.config === "object" ? instance.config : {}),
+                  ...config,
+                  ...(config.customModels
+                    ? {
+                        customModels: [
+                          ...customModels.map(toCustomModelSetting),
+                          ...config.customModels.filter(
+                            (slug) => !customModels.some((model) => model.slug === slug),
+                          ),
+                        ],
+                      }
+                    : {}),
+                },
+              })
+            }
+          />
+        ) : null}
         {readsUsage ? (
           <SettingsRow
             title={gt`Usage access`}
@@ -1481,10 +1533,10 @@ export function ProviderInstanceCard({
         ) : null}
       </SettingsSection>
 
-      {setup || environmentFields.length > 0 ? (
+      {setup || (!relayUrl && environmentFields.length > 0) ? (
         <SettingsSection title={gt`Setup`}>
           {setup}
-          {environmentFields.length > 0 ? (
+          {!relayUrl && environmentFields.length > 0 ? (
             <div
               inert={readOnly}
               aria-disabled={readOnly || undefined}
@@ -1514,7 +1566,8 @@ export function ProviderInstanceCard({
         </SettingsSection>
       ) : null}
 
-      {instance.driver === "codex" && readCodexSetupMode(instance.config) === "managed" ? (
+      {relayUrl ? null : instance.driver === "codex" &&
+        readCodexSetupMode(instance.config) === "managed" ? (
         <div
           inert={readOnly}
           aria-disabled={readOnly || undefined}

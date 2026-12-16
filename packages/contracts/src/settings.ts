@@ -759,8 +759,25 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
   );
 }
 
+const sub2ApiFields = {
+  sub2apiModel: Schema.optionalKey(TrimmedNonEmptyString).pipe(
+    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+  ),
+  sub2apiUrl: Schema.optionalKey(TrimmedNonEmptyString).pipe(
+    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+  ),
+  sub2apiKey: Schema.optionalKey(SettingsSecretValue).pipe(
+    secretSetting,
+    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+  ),
+  sub2apiAllowHttp: Schema.optionalKey(Schema.Boolean).pipe(
+    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+  ),
+};
+
 export const CodexSettings = makeProviderSettingsSchema(
   {
+    ...sub2ApiFields,
     setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
@@ -840,6 +857,7 @@ const InstanceIdleCompaction = Schema.Literals(
 
 export const ClaudeSettings = makeProviderSettingsSchema(
   {
+    ...sub2ApiFields,
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),

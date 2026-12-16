@@ -8,7 +8,7 @@ import type {
 } from "@t3tools/contracts";
 import { QUOTA_COPY, quotaModelTone } from "@t3tools/client-runtime/state/quotaProtection";
 import { quotaWindowMatchesModel, remainingPercent } from "@t3tools/shared/usageLimits";
-import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import { formatDuration, sub2ApiSummary } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
 import { memo, useEffect, useRef, useState } from "react";
 
@@ -488,7 +488,9 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
   const throughputTps = computeThroughputTps(contextWindow);
 
   const hasContextData = contextWindow !== null && usedTokens > 0;
-  const hasQuotaData = primary5hRemaining !== null || primaryWeeklyRemaining !== null;
+  const relaySummary = sub2ApiSummary(activeProvider?.usageLimits, m);
+  const hasQuotaData =
+    relaySummary !== null || primary5hRemaining !== null || primaryWeeklyRemaining !== null;
   if (!hasContextData && !hasQuotaData && protectionTone === "off") return null;
 
   const cachedTokens =
@@ -563,7 +565,18 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
           {protectionTone !== "off" && (
             <ProtectionIcon tone={protectionTone} className="size-3.5" />
           )}
-          {hasQuotaData ? (
+          {relaySummary ? (
+            <span
+              className={cn(
+                "font-semibold",
+                relaySummary.remainingUsd !== undefined && relaySummary.remainingUsd <= 0
+                  ? "text-error-foreground"
+                  : "text-foreground",
+              )}
+            >
+              {relaySummary.compact}
+            </span>
+          ) : hasQuotaData ? (
             <span
               className={cn(
                 "inline-flex items-center gap-1 text-end",
@@ -841,6 +854,11 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
               ) : null}
             </div>
 
+            {relaySummary ? (
+              <div className="rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 text-2xs text-foreground tabular-nums">
+                {relaySummary.detail}
+              </div>
+            ) : null}
             {/* Active account quota breakdown (only this account's groups) */}
             {windowGroups.length > 0 ? (
               <div className="flex flex-col gap-1.5">

@@ -23427,5 +23427,28 @@
   "1d794a06038cdfb4": "Skydd på",
   "2df25c5ea5d80eaa": "Nära gränsen",
   "b6ad86ad9daba9f4": "Kvotskyddet har aktiverats",
-  "2551c0a8344dd46f": "Månatlig kreditgräns"
+  "2551c0a8344dd46f": "Månatlig kreditgräns",
+  "824217f9a8d8cc7f": "Saldo",
+  "91f6e6974218c9ea": "Återstående nyckelkvot",
+  "c5dd3e462b190d96": "Återstående plankvot",
+  "4cce60b2b85c5fb0": "Anrop",
+  "e3d2dd045b3c88f2": "Går ut",
+  "6b268e06ed44479c": "Relay",
+  "4b59c384380e035d": "Redigera anslutning",
+  "41aa7fd5ba30b180": "Anslut Sub2API",
+  "a871fdc571f7c9a3": "Ansluten",
+  "9f687597f1d07fd4": "Ansluten. Inga användningsdata tillgängliga.",
+  "8db5b8b1827d098a": "Sub2API avvisade den här API-nyckeln.",
+  "2bf48b2ce90f7c0f": "Det gick inte att ansluta. Kontrollera URL och API-nyckel.",
+  "ecea0195303bda42": "Testar…",
+  "044b2cc9f591b198": "Testa anslutning",
+  "9f1811ce8d529b68": "Ange en HTTP- eller HTTPS-adress utan inloggningsuppgifter, frågesträng eller fragment.",
+  "1b494d61315360ea": "Jag förstår att HTTP skickar min API-nyckel och mina konversationer utan kryptering.",
+  "326f817958ad235f": [
+    "Auktoriseringen för ",
+    ["provider"],
+    " kan ha gått ut. Logga in igen för att fortsätta."
+  ],
+  "26b83ed7c34d31df": "Det här kontots auktorisering kan ha gått ut. Logga in igen för att fortsätta.",
+  "32111e0efc4c768e": "Logga in igen"
 }

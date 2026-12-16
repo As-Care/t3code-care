@@ -23594,5 +23594,28 @@
   "1d794a06038cdfb4": "Proteção ativada",
   "2df25c5ea5d80eaa": "Perto do limite",
   "b6ad86ad9daba9f4": "Proteção de cota acionada",
-  "2551c0a8344dd46f": "Limite mensal de créditos"
+  "2551c0a8344dd46f": "Limite mensal de créditos",
+  "824217f9a8d8cc7f": "Saldo",
+  "91f6e6974218c9ea": "Cota restante da chave",
+  "c5dd3e462b190d96": "Cota restante do plano",
+  "4cce60b2b85c5fb0": "Solicitações",
+  "e3d2dd045b3c88f2": "Expira em",
+  "6b268e06ed44479c": "Relay",
+  "4b59c384380e035d": "Editar conexão",
+  "41aa7fd5ba30b180": "Conectar ao Sub2API",
+  "a871fdc571f7c9a3": "Conexão estabelecida",
+  "9f687597f1d07fd4": "Conectado. Dados de uso indisponíveis.",
+  "8db5b8b1827d098a": "O Sub2API recusou esta chave de API.",
+  "2bf48b2ce90f7c0f": "Não foi possível conectar. Verifique a URL e a chave de API.",
+  "ecea0195303bda42": "Testando…",
+  "044b2cc9f591b198": "Testar conexão",
+  "9f1811ce8d529b68": "Insira uma URL HTTP ou HTTPS sem credenciais, consulta ou fragmento.",
+  "1b494d61315360ea": "Entendo que o HTTP envia minha chave de API e minhas conversas sem criptografia.",
+  "326f817958ad235f": [
+    "A autorização de ",
+    ["provider"],
+    " pode ter expirado. Entre novamente para continuar."
+  ],
+  "26b83ed7c34d31df": "A autorização desta conta pode ter expirado. Entre novamente para continuar.",
+  "32111e0efc4c768e": "Entrar novamente"
 }

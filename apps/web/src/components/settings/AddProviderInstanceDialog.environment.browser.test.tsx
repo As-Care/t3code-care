@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 
 const actions = vi.hoisted(() => ({
+  probe: vi.fn(),
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
@@ -37,6 +38,34 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
   useEnvironmentSettings: settingsHooks.read as never,
   usePersistEnvironmentProviderInstanceMutation: settingsHooks.useMutation as never,
 }));
+vi.mock(import("../../state/server"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await original();
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      configValueAtom: (() =>
+        Atom.make({
+          environment: { capabilities: { sub2api: true, secretSources: [] } },
+        })) as never,
+      probeSub2Api: {
+        ...actual.serverEnvironment.probeSub2Api,
+        permissionAtom: () => Atom.make(true),
+      },
+    },
+  };
+});
+vi.mock(import("../../state/use-atom-command"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useAtomCommand: ((command: Parameters<typeof actual.useAtomCommand>[0]) =>
+      command.label === "environment-data:server:probe-sub2api"
+        ? actions.probe
+        : actual.useAtomCommand(command)) as typeof actual.useAtomCommand,
+  };
+});
 vi.mock(import("../../state/session"), async (original) => {
   const hasScope = (environmentId: EnvironmentId, scope: string) =>
     environmentId === "remote-device" && scope === "providers:manage" && actions.canManageProviders;
@@ -135,6 +164,51 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  it("confirms HTTP before testing a remote relay and invalidates the test on key change", async () => {
+    setup();
+    actions.probe.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        models: ["gpt-fixture"],
+        usageLimits: {
+          checkedAt: "2026-01-01T00:00:00Z",
+          windows: [],
+          sub2api: { balanceUsd: 7.5 },
+        },
+      },
+    });
+    await using _screen = await render(dialog());
+    await click("Relay");
+    await type('input[type="url"]', "http://gateway.test/v1");
+    await type('input[type="password"]', "fake-1");
+    expect(button("Test connection").disabled).toBe(true);
+    await act(async () => input('[role="checkbox"]').click());
+    await click("Test connection");
+    expect(actions.probe).toHaveBeenCalledWith({
+      environmentId: remoteEnvironmentId,
+      input: { url: "http://gateway.test", apiKey: "fake-1", allowHttp: true },
+    });
+    expect(document.body.textContent).toContain("$7.50");
+    await type('input[type="password"]', "fake-2");
+    expect(button("Add instance").disabled).toBe(true);
+    await click("Test connection");
+    await click("Add instance");
+    expect(settingsHooks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "create",
+        instance: expect.objectContaining({
+          driver: "codex",
+          config: expect.objectContaining({
+            sub2apiUrl: "http://gateway.test",
+            sub2apiAllowHttp: true,
+            sub2apiModel: "gpt-fixture",
+            sub2apiKey: "fake-2",
+          }),
+        }),
+      }),
+    );
+  });
+
   it("chooses an unused identity for another account without replacing configured instances", async () => {
     setup();
     settingsHooks.read.mockReturnValue({

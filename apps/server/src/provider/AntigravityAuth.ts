@@ -634,6 +634,24 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               }),
             ),
           ).pipe(Effect.exit);
+          const failureDetail = Exit.isFailure(result)
+            ? (() => {
+                const failure = Cause.findErrorOption(result.cause);
+                if (Option.isSome(failure)) {
+                  if (isSetupError(failure.value)) return failure.value.detail;
+                  if (isAcpTransportError(failure.value) && isSetupError(failure.value.cause)) {
+                    return failure.value.cause.detail;
+                  }
+                }
+                return "Antigravity sign-out failed. Try again.";
+              })()
+            : null;
+          if (Exit.isFailure(result)) {
+            yield* Effect.logWarning("Antigravity sign-out failed.", {
+              instanceId: options.instanceId,
+              cause: Cause.pretty(result.cause),
+            });
+          }
           yield* lock.withPermits(1)(
             Effect.gen(function* () {
               operation = "idle";
@@ -644,16 +662,20 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
                   phase: Exit.isSuccess(result) ? "idle" : "failed",
                   message: Exit.isSuccess(result)
                     ? "Signed out of Google."
-                    : "Antigravity sign-out failed. Try again.",
+                    : (failureDetail ?? "Antigravity sign-out failed. Try again."),
                 },
               });
             }),
           );
           if (Exit.isFailure(result)) {
             const failure = Cause.findErrorOption(result.cause);
-            return yield* Option.isSome(failure) && isSetupError(failure.value)
-              ? failure.value
-              : setupError("logout", "Antigravity sign-out failed. Try again.");
+            if (Option.isSome(failure) && isSetupError(failure.value)) {
+              return yield* failure.value;
+            }
+            return yield* setupError(
+              "logout",
+              failureDetail ?? "Antigravity sign-out failed. Try again.",
+            );
           }
           return yield* currentState("");
         }),

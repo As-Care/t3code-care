@@ -248,6 +248,7 @@ export const make = Effect.gen(function* () {
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,
       secretSourceCheck: true,
+      sub2api: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,

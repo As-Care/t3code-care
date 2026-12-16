@@ -328,6 +328,7 @@ function sameSidebarProviderEntries(
       other.accentColor !== entry.accentColor ||
       other.acpRegistryAgentId !== entry.acpRegistryAgentId ||
       other.acpRegistryIconUrl !== entry.acpRegistryIconUrl ||
+      other.isSub2Api !== entry.isSub2Api ||
       other.models !== entry.models
     ) {
       return false;

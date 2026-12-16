@@ -192,6 +192,7 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         "config.binaryPath",
         "config.launchArgs",
         "config.homePath",
+        "config.sub2apiUrl",
         "environment",
       ]);
       assert.deepEqual(providers?.lockedInstanceFields?.[ProviderDriverKind.make("acpRegistry")], [
@@ -383,7 +384,11 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         providers: {
           allowedDrivers: ["claudeAgent", "codex"],
           lockedInstanceFields: {
-            claudeAgent: ["config.binaryPath", "environment.CLAUDE_CODE_USE_BEDROCK"],
+            claudeAgent: [
+              "config.binaryPath",
+              "config.sub2apiUrl",
+              "environment.CLAUDE_CODE_USE_BEDROCK",
+            ],
           },
         },
       });

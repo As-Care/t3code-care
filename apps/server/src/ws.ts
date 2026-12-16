@@ -3357,6 +3357,7 @@ export const layerWsRpc = (
               }),
             ),
           ),
+        [WS_METHODS.serverProbeSub2Api]: (input) => usageLimitSources.probeSub2Api(input),
         [WS_METHODS.serverSetQuotaProtection]: (input) =>
           quota?.setPolicy(input) ?? Effect.succeed(false),
         [WS_METHODS.serverResolveQuotaProtection]: (input) =>

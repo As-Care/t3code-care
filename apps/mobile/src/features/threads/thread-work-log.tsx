@@ -17,6 +17,7 @@ import {
   hasQuestionAnswer,
   userInputRequestQuestions,
 } from "@t3tools/client-runtime/work-log/user-input";
+import { isProviderSessionAuthRecoveryError } from "@t3tools/client-runtime/work-log/provider-auth-recovery";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useMessages, plural, part } from "gt-react-native";
 import { Image } from "expo-image";
@@ -24,7 +25,7 @@ import { type AppSymbolName, SymbolView } from "../../components/ui/AppSymbol";
 import { MaskedView } from "@expo/ui/community/masked-view";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import {
   useEffect,
   useId,
@@ -1160,19 +1161,23 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
       </WorkLogPressable>
     );
     const verificationUrl = failureItem.failure.verificationUrl;
-    return verificationUrl === undefined ? (
+    const showAuthRecovery = isProviderSessionAuthRecoveryError(failureItem);
+    return verificationUrl === undefined && !showAuthRecovery ? (
       errorRow
     ) : (
       <View>
         {errorRow}
-        <View className="ml-7 mt-1.5 pb-1">
-          <Button
-            label={gt`Verify Google account`}
-            size="compact"
-            tone="secondary"
-            onPress={() => void tryOpenExternalUrl(verificationUrl, "provider-auth")}
-          />
-        </View>
+        {showAuthRecovery ? <ProviderAuthRecoveryAction /> : null}
+        {verificationUrl !== undefined ? (
+          <View className="ml-7 mt-1.5 pb-1">
+            <Button
+              label={gt`Verify Google account`}
+              size="compact"
+              tone="secondary"
+              onPress={() => void tryOpenExternalUrl(verificationUrl, "provider-auth")}
+            />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -1899,6 +1904,26 @@ function ToolActivityImage(props: {
           />
         </View>
       ) : null}
+    </View>
+  );
+}
+
+function ProviderAuthRecoveryAction() {
+  const gt = useGT();
+  const navigation = useNavigation();
+  return (
+    <View className="ml-7 mt-1.5 gap-1.5 pb-1">
+      <Text className="text-xs text-foreground-muted">
+        <T>This account's authorization may have expired. Sign in again to continue.</T>
+      </Text>
+      <View className="self-start">
+        <Button
+          label={gt`Sign in again`}
+          size="compact"
+          tone="secondary"
+          onPress={() => navigation.navigate("SettingsProviderAccounts")}
+        />
+      </View>
     </View>
   );
 }

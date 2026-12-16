@@ -11103,6 +11103,13 @@
   "d434264a12bbb47c": "Inne modele",
   "8fd193dc021bfb86": "Limit użycia dla modeli firm trzecich, takich jak Claude, GPT i Gemini.",
   "0f3a7823d6ec8641": [["provider"], " na ", ["environment"]],
+  "824217f9a8d8cc7f": "Saldo",
+  "91f6e6974218c9ea": "Pozostały limit klucza",
+  "c5dd3e462b190d96": "Pozostały limit planu",
+  "449d7c48b8113f6a": "Dzisiaj",
+  "4cce60b2b85c5fb0": "Żądania",
+  "f22f04439026c7a9": "Tokeny",
+  "e3d2dd045b3c88f2": "Wygasa",
   "bab82f0afb2e27af": "Zezwól na dostęp do użycia, aby zobaczyć limity tego agenta.",
   "8d4299c18369f2e4": "To konto nie ma limitów subskrypcji.",
   "b44af9ec1c794684": "Nie udało się odczytać limitów.",
@@ -15255,5 +15262,7 @@
   "1e2d0148770e6481": "Konto zostało zmienione. Wróć do poprzedniego konta lub zatrzymaj zadanie.",
   "7bb746649a8d246c": "To zadanie nadal trwa i może zużywać dalszą część limitu.",
   "3c07b7422c033287": "Kontynuowanie może zużyć zarezerwowaną część limitu.",
-  "9d1035779607913c": "Nie udało się zastosować zmiany. Odśwież i spróbuj ponownie."
+  "9d1035779607913c": "Nie udało się zastosować zmiany. Odśwież i spróbuj ponownie.",
+  "26b83ed7c34d31df": "Autoryzacja tego konta mogła wygasnąć. Zaloguj się ponownie, aby kontynuować.",
+  "29a0f1296be6f8b4": "Autoryzacja tego konta mogła wygasnąć. Zaloguj się ponownie, aby kontynuować."
 }

@@ -56,6 +56,17 @@ export const ServerProviderUsageLimits = Schema.Struct({
   incomplete: Schema.optional(Schema.Literal(true)),
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
   /** A $0 monthly spend cap has no percentage, so it cannot be a window. */
+  sub2api: Schema.optional(
+    Schema.Struct({
+      balanceUsd: Schema.optional(Schema.Finite),
+      keyRemainingUsd: Schema.optional(Schema.Finite),
+      subscriptionRemainingUsd: Schema.optional(Schema.Finite),
+      todayUsd: Schema.optional(Schema.Finite),
+      todayRequests: Schema.optional(NonNegativeInt),
+      todayTokens: Schema.optional(NonNegativeInt),
+      expiresAt: Schema.optional(IsoDateTime),
+    }),
+  ),
   zeroSpendCap: Schema.optional(Schema.Boolean),
   credentialFingerprint: Schema.optional(TrimmedNonEmptyString),
   resetCredits: Schema.optional(ServerProviderResetCredits),
@@ -194,3 +205,30 @@ export const UsageLimitsReport = Schema.Struct({
   notices: Schema.Array(Schema.String),
 });
 export type UsageLimitsReport = typeof UsageLimitsReport.Type;
+
+export const Sub2ApiProbeInput = Schema.Struct({
+  url: TrimmedNonEmptyString,
+  apiKey: TrimmedNonEmptyString,
+  allowHttp: Schema.Boolean,
+});
+export type Sub2ApiProbeInput = typeof Sub2ApiProbeInput.Type;
+
+export const Sub2ApiProbeResult = Schema.Struct({
+  models: Schema.Array(TrimmedNonEmptyString),
+  usageLimits: Schema.optional(ServerProviderUsageLimits),
+  error: Schema.optional(Schema.Literals(["invalid", "unauthorized", "unavailable"])),
+});
+export type Sub2ApiProbeResult = typeof Sub2ApiProbeResult.Type;
+
+export function normalizeSub2ApiUrl(value: string): string | undefined {
+  if (!/^https?:\/\//iu.test(value) || /[\s\\?#]/u.test(value)) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return undefined;
+    return (
+      url.origin + url.pathname.replace(/\/+$/u, "").replace(/\/v1$/u, "").replace(/\/+$/u, "")
+    );
+  } catch {
+    return undefined;
+  }
+}

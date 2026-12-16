@@ -23286,5 +23286,28 @@
   "1d794a06038cdfb4": "Protection on",
   "2df25c5ea5d80eaa": "Near the threshold",
   "b6ad86ad9daba9f4": "Quota protection triggered",
-  "2551c0a8344dd46f": "Monthly credit limit"
+  "2551c0a8344dd46f": "Monthly credit limit",
+  "824217f9a8d8cc7f": "Balance",
+  "91f6e6974218c9ea": "Key remaining",
+  "c5dd3e462b190d96": "Plan remaining",
+  "4cce60b2b85c5fb0": "Requests",
+  "e3d2dd045b3c88f2": "Expires",
+  "6b268e06ed44479c": "Relay",
+  "4b59c384380e035d": "Edit connection",
+  "41aa7fd5ba30b180": "Connect Sub2API",
+  "a871fdc571f7c9a3": "Connection successful",
+  "9f687597f1d07fd4": "Connected. No usage data available.",
+  "8db5b8b1827d098a": "Sub2API rejected this API key.",
+  "2bf48b2ce90f7c0f": "Could not connect. Check the URL and API key.",
+  "ecea0195303bda42": "Testing…",
+  "044b2cc9f591b198": "Test connection",
+  "9f1811ce8d529b68": "Enter an HTTP or HTTPS URL without credentials, query or fragment.",
+  "1b494d61315360ea": "I understand that HTTP sends my API key and conversations without encryption.",
+  "326f817958ad235f": [
+    "Authorization for ",
+    ["provider"],
+    " may have expired. Sign in again to continue."
+  ],
+  "26b83ed7c34d31df": "This account's authorization may have expired. Sign in again to continue.",
+  "32111e0efc4c768e": "Sign in again"
 }

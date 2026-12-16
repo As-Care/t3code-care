@@ -27,6 +27,7 @@ import {
   resolveClaudeModeAvailability,
   type ClaudeAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { prepareSub2Api, sub2ApiSnapshot, sub2ApiChecks } from "./Sub2Api.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { claudeUsageReader } from "./claudeUsage.ts";
 import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from "../claudeUsageLimits.ts";
@@ -105,15 +106,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
   configSchema: ClaudeSettings,
   defaultConfig: (): ClaudeSettings => decodeClaudeSettings({}),
   usage: claudeUsageReader,
-  create: Effect.fn("ClaudeDriver.create")(function* ({
-    instanceId,
-    displayName,
-    accentColor,
-    environment,
-    enabled,
-    usageAccess = Effect.succeed(false),
-    config,
-  }) {
+  create: Effect.fn("ClaudeDriver.create")(function* (input) {
+    const {
+      instanceId,
+      displayName,
+      accentColor,
+      enabled,
+      usageAccess = Effect.succeed(false),
+    } = input;
+    const { config, environment, relay } = yield* prepareSub2Api(DRIVER_KIND, input);
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -171,7 +172,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const canInstall = ["", "claude"].includes(config.binaryPath.trim());
     const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
       ...stampInstanceIdentity(provider),
-      setup: { canAuthenticate: true, canInstall },
+      setup: { canAuthenticate: !relay, canInstall },
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
@@ -206,10 +207,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       },
       {
         scopedLimitNames,
-        captureUsageReporter: Effect.suspend(() => snapshot.captureUsageReporter),
+        ...(relay
+          ? {}
+          : { captureUsageReporter: Effect.suspend(() => snapshot.captureUsageReporter) }),
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
-        routeModelCatalog: modelRoutes.route,
+        ...(relay ? {} : { routeModelCatalog: modelRoutes.route }),
       },
     ).pipe(
       Effect.mapError(
@@ -413,9 +416,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         modelCatalog.pipe(
           Effect.flatMap((catalog) => makePendingClaudeProvider(settings.provider, catalog)),
           Effect.map(stampIdentity),
+          Effect.map((provider) => (relay ? sub2ApiSnapshot(provider, relay) : provider)),
         ),
-      checkProvider,
-      checkUsageLimits,
+      ...(relay && enabled
+        ? sub2ApiChecks(relay, httpClient, checkProvider, config.sub2apiModel)
+        : { checkProvider, checkUsageLimits }),
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
@@ -566,8 +571,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,
-      consumeResetCredit,
-      auth,
+      ...(relay ? {} : { consumeResetCredit, auth }),
     } satisfies ProviderInstance;
   }),
 };

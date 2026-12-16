@@ -1,6 +1,8 @@
 import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   HttpQuotaResponse,
+  type Sub2ApiProbeInput,
+  type Sub2ApiProbeResult,
   UsageLimitSourceError,
   type UsageLimitSourceConsumeResetCreditInput,
   type ProviderConsumeResetCreditResult,
@@ -23,7 +25,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as HttpClientError from "effect/http/HttpClientError";
+import { readQuotaBody } from "./readQuotaBody.ts";
+import { probeSub2Api } from "../provider/sub2Api.ts";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -35,35 +38,10 @@ import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
-const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
-  response: HttpClientResponse.HttpClientResponse,
-) {
-  let bytes = 0;
-  const text = yield* response.stream.pipe(
-    Stream.mapEffect((chunk) => {
-      bytes += chunk.byteLength;
-      return bytes > 1024 * 1024
-        ? Effect.fail(
-            new HttpClientError.DecodeError({
-              request: response.request,
-              response,
-              description: "HTTP quota response exceeds 1 MiB.",
-            }),
-          )
-        : Effect.succeed(chunk);
-    }),
-    Stream.decodeText(),
-    Stream.runFold(
-      () => "",
-      (text, chunk) => text + chunk,
-    ),
-  );
-  return yield* decodeHttpQuotaJson(text);
-});
-
 export class UsageLimitSources extends Context.Service<
   UsageLimitSources,
   {
+    readonly probeSub2Api: (input: Sub2ApiProbeInput) => Effect.Effect<Sub2ApiProbeResult>;
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
@@ -232,7 +210,8 @@ export const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.flatMap(HttpClientResponse.filterStatusOk),
-          Effect.flatMap(decodeHttpQuotaResponse),
+          Effect.flatMap(readQuotaBody),
+          Effect.flatMap(decodeHttpQuotaJson),
           Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
           Effect.timeout("10 seconds"),
           Effect.result,
@@ -357,6 +336,8 @@ export const make = Effect.gen(function* () {
   yield* refresh.pipe(Effect.forkScoped);
 
   return {
+    probeSub2Api: (input) =>
+      probeSub2Api(input).pipe(Effect.provideService(HttpClient.HttpClient, http)),
     current: Ref.get(stateRef),
     consumeResetCredit,
     refresh,

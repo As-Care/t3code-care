@@ -29,6 +29,7 @@ import {
   createCodexAdapterV2,
   type CodexAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { prepareSub2Api, sub2ApiSnapshot, sub2ApiChecks } from "./Sub2Api.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
 import {
@@ -175,14 +176,9 @@ export const CodexDriver: ProviderDriver<
   configSchema: CodexSettings,
   defaultConfig: (): CodexSettings => decodeCodexSettings({}),
   usage: codexUsageReader,
-  create: Effect.fn("CodexDriver.create")(function* ({
-    instanceId,
-    displayName,
-    accentColor,
-    environment,
-    enabled,
-    config,
-  }) {
+  create: Effect.fn("CodexDriver.create")(function* (input) {
+    const { instanceId, displayName, accentColor, enabled } = input;
+    const { config, environment, relay } = yield* prepareSub2Api(DRIVER_KIND, input);
     if (config.setupMode === "managed")
       return yield* makeManagedCodexProvider({
         instanceId,
@@ -224,7 +220,7 @@ export const CodexDriver: ProviderDriver<
       ...stampInstance(draft),
       // The vendor installer puts `codex` on PATH, so it cannot fill a custom binary path.
       setup: {
-        canAuthenticate: true,
+        canAuthenticate: !relay,
         canInstall: ["", "codex"].includes(config.binaryPath.trim()),
       },
     });
@@ -275,7 +271,9 @@ export const CodexDriver: ProviderDriver<
         config: homeConfig,
       },
       {
-        captureUsageReporter: Effect.suspend(() => snapshot.captureUsageReporter),
+        ...(relay
+          ? {}
+          : { captureUsageReporter: Effect.suspend(() => snapshot.captureUsageReporter) }),
         models: Effect.suspend(() => snapshot.getSnapshot).pipe(
           Effect.map((value) => value.models),
         ),
@@ -298,9 +296,12 @@ export const CodexDriver: ProviderDriver<
     const checkProvider = modelCatalog.refreshInBackground.pipe(
       Effect.andThen(
         Effect.zipWith(
-          checkCodexProviderStatus(effectiveConfig, undefined, processEnv).pipe(
-            Effect.provideService(Scope.Scope, providerScope),
-          ),
+          checkCodexProviderStatus(
+            effectiveConfig,
+            undefined,
+            processEnv,
+            relay ? { status: "unknown", type: "sub2api" } : undefined,
+          ).pipe(Effect.provideService(Scope.Scope, providerScope)),
           currentCatalog,
           (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
           { concurrent: true },
@@ -329,9 +330,10 @@ export const CodexDriver: ProviderDriver<
           makePendingCodexProvider(settings.provider),
           currentCatalog,
           (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
-        ),
-      checkProvider,
-      checkUsageLimits,
+        ).pipe(Effect.map((provider) => (relay ? sub2ApiSnapshot(provider, relay) : provider))),
+      ...(relay && enabled
+        ? sub2ApiChecks(relay, httpClient, checkProvider, config.sub2apiModel)
+        : { checkProvider, checkUsageLimits }),
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
@@ -490,7 +492,7 @@ export const CodexDriver: ProviderDriver<
         return authChanges(replaced).pipe(Stream.as(undefined), Stream.ignoreCause({ log: true }));
       }),
     );
-    if (effectiveConfig.enabled) {
+    if (effectiveConfig.enabled && !relay) {
       yield* homeChanges.pipe(
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() =>
@@ -512,8 +514,7 @@ export const CodexDriver: ProviderDriver<
       enabled,
       snapshot,
       snapshotForCwd,
-      consumeResetCredit,
-      auth,
+      ...(relay ? {} : { consumeResetCredit, auth }),
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,

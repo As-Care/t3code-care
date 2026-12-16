@@ -61,7 +61,8 @@ const PIN_BYPASS_FIELDS: ReadonlyMap<
   ProviderDriverKind,
   Readonly<Record<string, unknown>>
 > = new Map<ProviderDriverKind, Readonly<Record<string, unknown>>>([
-  [ProviderDriverKind.make("codex"), { setupMode: "existing" }],
+  [ProviderDriverKind.make("codex"), { setupMode: "existing", sub2apiUrl: undefined }],
+  [ProviderDriverKind.make("claudeAgent"), { sub2apiUrl: undefined }],
   [ProviderDriverKind.make("opencode"), { serverUrl: "" }],
 ]);
 
@@ -95,6 +96,7 @@ const LAUNCH_CONFIG_FIELDS = [
   "commandPath",
   "commandArgs",
   "serverUrl",
+  "sub2apiUrl",
 ] as const;
 
 export type ProviderWriteVerdict =
@@ -346,7 +348,7 @@ export function makeManagedProviders(
         pin,
         config: [
           ...LAUNCH_CONFIG_FIELDS.filter((field) => known.configFields.has(field)),
-          ...bypasses,
+          ...bypasses.filter((field) => !LAUNCH_CONFIG_FIELDS.some((key) => key === field)),
         ],
         fill: [],
         environment: "all",

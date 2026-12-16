@@ -555,6 +555,8 @@ const OrchestrationV2LastTitleRegeneration = Schema.Struct({
 });
 
 export const WORKSPACE_MISSING_ERROR_CODE = "t3_workspace_missing";
+export const PROVIDER_SESSION_OPEN_FAILURE_ERROR_CODE = "t3_provider_session_open_failed";
+export const PROVIDER_SIGN_IN_REQUIRED_ERROR_CODE = "t3_provider_sign_in_required";
 
 const MISSING_WORKSPACE_MESSAGE_PREFIX =
   "This thread's workspace folder no longer exists or is not a directory: ";

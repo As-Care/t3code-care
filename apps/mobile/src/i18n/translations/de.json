@@ -10352,6 +10352,13 @@
   "d434264a12bbb47c": "Andere Modelle",
   "8fd193dc021bfb86": "Nutzungskontingent für Modelle von Drittanbietern wie Claude, GPT und Gemini.",
   "0f3a7823d6ec8641": [["provider"], " auf ", ["environment"]],
+  "824217f9a8d8cc7f": "Guthaben",
+  "91f6e6974218c9ea": "Verfügbares Schlüsselkontingent",
+  "c5dd3e462b190d96": "Verfügbares Plankontingent",
+  "449d7c48b8113f6a": "Heute",
+  "4cce60b2b85c5fb0": "Anfragen",
+  "f22f04439026c7a9": "Tokens",
+  "e3d2dd045b3c88f2": "Läuft ab",
   "bab82f0afb2e27af": "Erlaube den Nutzungszugriff, um die Limits dieses Agenten anzuzeigen.",
   "8d4299c18369f2e4": "Dieses Konto hat keine Abonnementlimits.",
   "b44af9ec1c794684": "Limits konnten nicht gelesen werden.",
@@ -14200,5 +14207,7 @@
   "1e2d0148770e6481": "Das Konto wurde gewechselt. Wechsle zum ursprünglichen Konto zurück oder stoppe die Aufgabe.",
   "7bb746649a8d246c": "Diese Aufgabe läuft noch und kann weiteres Kontingent verbrauchen.",
   "3c07b7422c033287": "Beim Fortfahren wird eventuell reserviertes Kontingent verbraucht.",
-  "9d1035779607913c": "Änderung fehlgeschlagen. Aktualisiere die Ansicht und versuche es erneut."
+  "9d1035779607913c": "Änderung fehlgeschlagen. Aktualisiere die Ansicht und versuche es erneut.",
+  "26b83ed7c34d31df": "Die Autorisierung dieses Kontos ist möglicherweise abgelaufen. Melde dich erneut an, um fortzufahren.",
+  "29a0f1296be6f8b4": "Die Autorisierung dieses Kontos ist möglicherweise abgelaufen. Melde dich erneut an, um fortzufahren."
 }

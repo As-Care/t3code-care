@@ -40,6 +40,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverProbe]: "server",
   [WS_METHODS.serverGetConfig]: "server",
   [WS_METHODS.serverGetNpmRelease]: "server",
+  [WS_METHODS.serverProbeSub2Api]: "server",
   [WS_METHODS.serverSetQuotaProtection]: "server",
   [WS_METHODS.serverResolveQuotaProtection]: "server",
   [WS_METHODS.serverRefreshProviders]: "server",

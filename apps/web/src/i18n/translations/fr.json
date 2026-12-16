@@ -23693,5 +23693,28 @@
   "1d794a06038cdfb4": "Protection activée",
   "2df25c5ea5d80eaa": "Seuil presque atteint",
   "b6ad86ad9daba9f4": "Protection du quota déclenchée",
-  "2551c0a8344dd46f": "Plafond mensuel de crédits"
+  "2551c0a8344dd46f": "Plafond mensuel de crédits",
+  "824217f9a8d8cc7f": "Solde",
+  "91f6e6974218c9ea": "Quota restant de la clé",
+  "c5dd3e462b190d96": "Quota restant du forfait",
+  "4cce60b2b85c5fb0": "Requêtes",
+  "e3d2dd045b3c88f2": "Expiration",
+  "6b268e06ed44479c": "Relais",
+  "4b59c384380e035d": "Modifier la connexion",
+  "41aa7fd5ba30b180": "Connecter Sub2API",
+  "a871fdc571f7c9a3": "Connexion établie",
+  "9f687597f1d07fd4": "Connexion établie. Aucune donnée d’utilisation disponible.",
+  "8db5b8b1827d098a": "Sub2API a refusé cette clé API.",
+  "2bf48b2ce90f7c0f": "Connexion impossible. Vérifiez l’URL et la clé API.",
+  "ecea0195303bda42": "Test en cours…",
+  "044b2cc9f591b198": "Tester la connexion",
+  "9f1811ce8d529b68": "Saisissez une URL HTTP ou HTTPS sans identifiants, paramètres ni fragment.",
+  "1b494d61315360ea": "Je comprends que HTTP transmet ma clé API et mes conversations sans chiffrement.",
+  "326f817958ad235f": [
+    "L’autorisation pour ",
+    ["provider"],
+    " a peut-être expiré. Reconnectez-vous pour continuer."
+  ],
+  "26b83ed7c34d31df": "L’autorisation de ce compte a peut-être expiré. Reconnectez-vous pour continuer.",
+  "32111e0efc4c768e": "Se reconnecter"
 }

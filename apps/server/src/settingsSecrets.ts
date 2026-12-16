@@ -297,6 +297,8 @@ const destination = (url: unknown) => {
 
 /** Per provider driver, the config field holding a secret and the one naming where it is sent. */
 const providerSecretDestinations = new Map<string, readonly [secret: string, url: string]>([
+  ["codex", ["sub2apiKey", "sub2apiUrl"]],
+  ["claudeAgent", ["sub2apiKey", "sub2apiUrl"]],
   [openCodeClient.driverKind, ["serverPassword", "serverUrl"]],
 ]);
 

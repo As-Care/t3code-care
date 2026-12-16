@@ -1,6 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../../state/server";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { ProviderInstanceIcon, SUB2API_ICON_DRIVER_KIND } from "../chat/ProviderInstanceIcon";
 
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
@@ -61,6 +63,7 @@ import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearch
 import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthenticationStep";
 import { resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
+import { Sub2ApiDialog } from "./Sub2ApiDialog";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
 import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
@@ -173,12 +176,37 @@ export function AddProviderInstanceDialog({
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
 
   const [wizardStep, setWizardStep] = useState(0);
+  const supportsSub2Api = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.sub2api === true,
+  );
+  const [addingSub2Api, setAddingSub2Api] = useState(false);
   const [addingChatGptAccount, setAddingChatGptAccount] = useState(false);
   // Drivers the administrator's policy leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
-  const featuredDriverOptions = FEATURED_DRIVER_OPTIONS.filter((option) =>
-    isManagedDriverAllowed(managedPolicy, option.driverKind),
-  );
+  const relayLocks = managedInstanceLocks(managedPolicy, DEFAULT_DRIVER_KIND, m);
+  const canAddRelay =
+    supportsSub2Api &&
+    canManageProviders &&
+    isManagedDriverAllowed(managedPolicy, DEFAULT_DRIVER_KIND) &&
+    !relayLocks?.configKeys.has("sub2apiUrl") &&
+    !relayLocks?.wholeEnvironment;
+  const featuredDriverOptions: ReadonlyArray<ProviderClientDefinition> = [
+    ...FEATURED_DRIVER_OPTIONS.filter((option) =>
+      isManagedDriverAllowed(managedPolicy, option.driverKind),
+    ),
+    ...(canAddRelay
+      ? [
+          {
+            driverKind: SUB2API_ICON_DRIVER_KIND,
+            label: gt`Relay`,
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+            badgeLabel: "Sub2API",
+            settingsSchema: DEFAULT_DRIVER_OPTION.settingsSchema,
+          } satisfies ProviderClientDefinition,
+        ]
+      : []),
+  ];
   const moreDriverOptions = MORE_DRIVER_OPTIONS.filter((option) =>
     isManagedDriverAllowed(managedPolicy, option.driverKind),
   );
@@ -215,6 +243,7 @@ export function AddProviderInstanceDialog({
   const showRegistrySearch =
     !createdInstanceId &&
     !addingChatGptAccount &&
+    !addingSub2Api &&
     wizardStep === 0 &&
     !(isAcpRegistry && isManualAcpConfiguration);
   // Searches while Show more is closed, so the fold opens on results.
@@ -447,6 +476,44 @@ export function AddProviderInstanceDialog({
     else navigateToStep(wizardStep + 1);
   };
 
+  if (addingSub2Api && open && canAddRelay) {
+    return (
+      <Sub2ApiDialog
+        environmentId={environmentId}
+        driver={DEFAULT_DRIVER_KIND}
+        key={environmentId}
+        onClose={() => {
+          setAddingSub2Api(false);
+          onOpenChange(false);
+        }}
+        onBack={() => setAddingSub2Api(false)}
+        name="Sub2API"
+        onSave={async (displayName, config) => {
+          const id = ProviderInstanceId.make(
+            deriveAvailableInstanceId(
+              (label) => deriveInstanceId("sub2api", label) || "sub2api",
+              displayName,
+              existingIds,
+            ),
+          );
+          const result = await persistProviderInstance({
+            operation: "create",
+            instanceId: id,
+            instance: {
+              driver: DEFAULT_DRIVER_KIND,
+              displayName,
+              enabled: true,
+              config: { ...config, setupMode: "existing" },
+            },
+          });
+          if (result._tag === "Failure") return false;
+          onCreated?.(id, DEFAULT_DRIVER_KIND);
+          return true;
+        }}
+      />
+    );
+  }
+
   if (addingChatGptAccount) {
     return (
       <AddManagedCodexAccountDialog
@@ -508,7 +575,13 @@ export function AddProviderInstanceDialog({
                   options={featuredDriverOptions}
                   value={driver}
                   disabled={isPreparingRegistryAgent}
-                  onValueChange={selectDriver}
+                  onValueChange={(next) => {
+                    if (next === SUB2API_ICON_DRIVER_KIND) {
+                      setAddingSub2Api(true);
+                      return;
+                    }
+                    selectDriver(next);
+                  }}
                   aria-labelledby="add-instance-driver-label"
                 />
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />

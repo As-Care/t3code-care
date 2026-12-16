@@ -3,7 +3,7 @@ import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
-import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { ProviderInstanceIcon, resolveProviderIconDriverKind } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
@@ -100,7 +100,10 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
     >
       <ProviderInstanceIcon
-        driverKind={props.entry.driverKind}
+        driverKind={resolveProviderIconDriverKind(
+          props.entry.driverKind,
+          props.entry.snapshot.auth.type === "sub2api",
+        )}
         displayName={props.entry.displayName}
         accentColor={props.entry.accentColor}
         acpRegistryAgentId={props.entry.acpRegistryAgentId}

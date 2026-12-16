@@ -766,6 +766,7 @@ function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["ki
 
 // Codex ids name slots, so pool by kind; other drivers' ids identify distinct allowances.
 function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWindow): string {
+  if (window.id.startsWith("sub2api:")) return window.id;
   return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
 }
 

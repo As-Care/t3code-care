@@ -388,6 +388,47 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
     ),
   );
 
+  caTest("falls back to installed Node when the primary runtime executable fails preflight", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const brokenRuntime = path.join(directory, "broken-electron-binary");
+      yield* fs.writeFileString(brokenRuntime, "#!/bin/sh\necho 'dyld error' >&2\nexit 1\n");
+      yield* fs.chmod(brokenRuntime, 0o755);
+
+      const profile = yield* prepareAntigravityProfile({
+        profileDirectory: path.join(directory, "profile"),
+        baseEnv: { PATH: path.dirname(process.execPath) },
+      }).pipe(
+        Effect.provideService(HostProcess.IsExecutable, false),
+        Effect.provideService(HostProcess.ExecutablePath, brokenRuntime),
+      );
+      expect(profile.browserCommand).not.toContain(brokenRuntime);
+      expect(yield* fs.exists(profile.acpDirectory)).toBe(true);
+    }),
+  );
+
+  caTest("accepts benign extra stderr lines during browser helper preflight", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const noisyRuntime = path.join(directory, "noisy-node");
+      yield* fs.writeFileString(
+        noisyRuntime,
+        `#!/bin/sh\necho "objc[123]: harmless warning" >&2\nexec "${process.execPath}" "$@"\n`,
+      );
+      yield* fs.chmod(noisyRuntime, 0o755);
+
+      const profile = yield* prepareAntigravityProfile({
+        profileDirectory: path.join(directory, "profile"),
+        runtimeExecutablePath: noisyRuntime,
+      });
+      expect(profile.browserCommand).toContain(noisyRuntime);
+    }),
+  );
+
   it.effect("preflights the no-browser helper and creates private directories only", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -28,6 +28,7 @@ import {
   turnItemDetailRevision,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
+import { isProviderSessionAuthRecoveryError } from "@t3tools/client-runtime/work-log/provider-auth-recovery";
 import {
   formatItemFullDetail,
   isContextCompactionActivityGroup,
@@ -1024,6 +1025,7 @@ function ErrorRow(props: { readonly row: ThreadFeedActivity }) {
     : props.row.summary;
   const color = warning ? theme.warningForeground : theme.danger;
   const verificationUrl = item.failure.verificationUrl;
+  const showAuthRecovery = isProviderSessionAuthRecoveryError(item);
   const errorRow = (
     <Pressable
       onPress={() => {}}
@@ -1046,6 +1048,11 @@ function ErrorRow(props: { readonly row: ThreadFeedActivity }) {
           {item.failure.message}
         </Text>
       )}
+      {showAuthRecovery ? (
+        <Text fontSize={12} color={theme.muted} layout={{ marginLeft: 26, paddingTop: 2 }}>
+          {m(msg("This account's authorization may have expired. Sign in again to continue."))}
+        </Text>
+      ) : null}
     </Pressable>
   );
   return verificationUrl === undefined ? (

@@ -435,6 +435,8 @@ import {
   ResourceTelemetrySnapshot,
 } from "./resourceTelemetry.ts";
 import {
+  Sub2ApiProbeInput,
+  Sub2ApiProbeResult,
   UsageLimitSourceError,
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
@@ -625,6 +627,7 @@ export const WS_METHODS = {
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
+  serverProbeSub2Api: "server.probeSub2Api",
   serverSetQuotaProtection: "server.setQuotaProtection",
   serverResolveQuotaProtection: "server.resolveQuotaProtection",
   serverRefreshProviders: "server.refreshProviders",
@@ -2722,6 +2725,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
+  Rpc.make(WS_METHODS.serverProbeSub2Api, {
+    payload: Sub2ApiProbeInput,
+    success: Sub2ApiProbeResult,
+    error: EnvironmentAuthorizationError,
+  }),
   Rpc.make(WS_METHODS.serverSetQuotaProtection, {
     payload: SetQuotaProtectionInput,
     success: Schema.Boolean,

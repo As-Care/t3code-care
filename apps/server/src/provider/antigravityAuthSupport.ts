@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import type { AntigravityAuthMethod, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
+import { resolveCommandPaths } from "@t3tools/shared/shell";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -58,6 +59,8 @@ const browserHelperSource =
   `"${ANTIGRAVITY_AUTH_BROWSER_MARKER}"+JSON.stringify(process.argv[1])+"\\n",` +
   `()=>process.exit(0))`;
 const browserPreflightUrl = "https://example.invalid/t3-antigravity-browser-preflight";
+const browserPreflightExpectedLine = `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"`;
+const fallbackPosixNodePaths = ["/opt/homebrew/bin/node", "/usr/local/bin/node"] as const;
 
 const removedEnvironmentKeys = new Set([
   "GEMINI_API_KEY",
@@ -462,14 +465,11 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = input.platform ?? (yield* HostProcess.Platform);
+  const baseEnv = input.baseEnv ?? process.env;
   const userHome =
     input.userHome ??
-    resolveAntigravityUserHome(
-      platform,
-      input.baseEnv ?? process.env,
-      yield* HostProcess.HomeDirectory,
-    );
-  const runtimeExecutablePath =
+    resolveAntigravityUserHome(platform, baseEnv, yield* HostProcess.HomeDirectory);
+  const primaryExecutablePath =
     input.runtimeExecutablePath ??
     (yield* resolveNodeExecutable("Antigravity sign-in", input.baseEnv).pipe(
       Effect.mapError(
@@ -480,70 +480,163 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
           }),
       ),
     ));
-  const helperExecutable =
-    platform === "win32" ? runtimeExecutablePath.replaceAll("\\", "/") : runtimeExecutablePath;
-  const browserArguments = [helperExecutable, "-e", browserHelperSource, "--", "%s"];
-  const browserCommand = browserArguments.map(quoteBrowserArgument).join(" ");
-  if (
-    browserCommand.includes(platform === "win32" ? ";" : ":") ||
-    helperExecutable.includes("\r") ||
-    helperExecutable.includes("\n") ||
-    helperExecutable.includes("\0") ||
-    helperExecutable.includes("%s")
-  ) {
-    return yield* authSupportError(
-      "The T3 runtime path cannot be used to suppress Antigravity browser launches.",
-    );
-  }
 
   const geminiHome = path.resolve(input.profileDirectory);
   const acpDirectory = path.join(geminiHome, "antigravity-acp");
-  const caBundlePath = yield* resolveAntigravityCaBundle(platform, input.baseEnv ?? process.env);
-  const profile: AntigravityProfile = {
-    platform,
-    geminiHome,
-    acpDirectory,
-    tokenPath: path.join(acpDirectory, "acp_token.json"),
-    browserCommand,
-    ...(caBundlePath === undefined ? {} : { caBundlePath }),
-  };
-  const environment = antigravityEnvironment(profile, input.baseEnv ?? process.env, auth);
-  yield* Effect.gen(function* () {
-    const child = yield* spawner.spawn(
-      ChildProcess.make(helperExecutable, ["-e", browserHelperSource, "--", browserPreflightUrl], {
-        env: environment,
-        extendEnv: false,
-        shell: false,
-      }),
-    );
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [
-        collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
-        collectUint8StreamText({ stream: child.stderr, maxBytes: 4_096 }),
-        child.exitCode,
-      ],
-      { concurrency: "unbounded" },
-    );
+  const caBundlePath = yield* resolveAntigravityCaBundle(platform, baseEnv);
+
+  const verifyBrowserHelper = Effect.fn("antigravityAuthSupport.verifyBrowserHelper")(function* (
+    candidateExecutablePath: string,
+  ) {
+    const helperExecutable =
+      platform === "win32"
+        ? candidateExecutablePath.replaceAll("\\", "/")
+        : candidateExecutablePath;
+    const browserArguments = [helperExecutable, "-e", browserHelperSource, "--", "%s"];
+    const browserCommand = browserArguments.map(quoteBrowserArgument).join(" ");
     if (
-      Number(exitCode) !== 0 ||
-      stdout.bytes !== 0 ||
-      stdout.truncated ||
-      stderr.truncated ||
-      stderr.text !== `${ANTIGRAVITY_AUTH_BROWSER_MARKER}"${browserPreflightUrl}"\n`
+      browserCommand.includes(platform === "win32" ? ";" : ":") ||
+      helperExecutable.includes("\r") ||
+      helperExecutable.includes("\n") ||
+      helperExecutable.includes("\0") ||
+      helperExecutable.includes("%s")
     ) {
-      return yield* authSupportError("Antigravity browser suppression could not be verified.");
+      return yield* authSupportError(
+        "The T3 runtime path cannot be used to suppress Antigravity browser launches.",
+      );
     }
-  }).pipe(
-    Effect.scoped,
-    Effect.timeoutOrElse({
-      duration: "30 seconds",
-      orElse: () =>
-        Effect.fail(authSupportError("Antigravity browser suppression verification timed out.")),
-    }),
-    Effect.mapError((error) =>
-      error._tag === "AcpTransportError"
-        ? error
-        : authSupportError("Antigravity browser suppression could not be verified."),
+
+    const candidateProfile: AntigravityProfile = {
+      platform,
+      geminiHome,
+      acpDirectory,
+      tokenPath: path.join(acpDirectory, "acp_token.json"),
+      browserCommand,
+      ...(caBundlePath === undefined ? {} : { caBundlePath }),
+    };
+    const environment = antigravityEnvironment(candidateProfile, baseEnv, auth);
+    yield* Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          helperExecutable,
+          ["-e", browserHelperSource, "--", browserPreflightUrl],
+          {
+            env: environment,
+            extendEnv: false,
+            shell: false,
+          },
+        ),
+      );
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          collectUint8StreamText({ stream: child.stdout, maxBytes: 4_096 }),
+          collectUint8StreamText({ stream: child.stderr, maxBytes: 16_384 }),
+          child.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      const stderrLines = stderr.text.split(/\r?\n/);
+      if (
+        Number(exitCode) !== 0 ||
+        stdout.bytes !== 0 ||
+        stdout.truncated ||
+        stderr.truncated ||
+        !stderrLines.includes(browserPreflightExpectedLine)
+      ) {
+        yield* Effect.logWarning("Antigravity browser helper preflight failed.", {
+          executablePath: helperExecutable,
+          exitCode: Number(exitCode),
+          stdoutBytes: stdout.bytes,
+          stdoutTruncated: stdout.truncated,
+          stderrTruncated: stderr.truncated,
+          stderrPreview: stderr.text.slice(0, 512),
+        });
+        return yield* authSupportError("Antigravity browser suppression could not be verified.");
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.timeoutOrElse({
+        duration: "30 seconds",
+        orElse: () =>
+          Effect.fail(authSupportError("Antigravity browser suppression verification timed out.")),
+      }),
+      Effect.mapError((error) =>
+        error._tag === "AcpTransportError"
+          ? error
+          : authSupportError("Antigravity browser suppression could not be verified."),
+      ),
+    );
+    return candidateProfile;
+  });
+
+  // In-place app updates or Electron stderr quirks can break spawning process.execPath; fall back
+  // to an installed Node binary and still require it to pass the exact same preflight.
+  const resolveFallbackNodeCandidates = Effect.fn(
+    "antigravityAuthSupport.resolveFallbackNodeCandidates",
+  )(function* (failedExecutablePath: string) {
+    const failedResolved = path.resolve(failedExecutablePath);
+    const failedRealPath = yield* fs
+      .realPath(failedResolved)
+      .pipe(Effect.orElseSucceed(() => failedResolved));
+    const failedInfo = yield* fs.stat(failedResolved).pipe(Effect.option);
+    const pathMatches = yield* resolveCommandPaths(platform === "win32" ? "node.exe" : "node", {
+      env: platform === "win32" ? { ...baseEnv, PATHEXT: ".EXE" } : baseEnv,
+      until: () => false,
+    }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    const extraMatches: string[] = [];
+    if (platform !== "win32") {
+      for (const candidate of fallbackPosixNodePaths) {
+        if (yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
+          extraMatches.push(candidate);
+        }
+      }
+    }
+    const seen = new Set<string>([failedResolved, failedRealPath]);
+    const candidates: string[] = [];
+    for (const match of [...pathMatches, ...extraMatches]) {
+      const candidatePath = path.resolve(match);
+      if (seen.has(candidatePath)) continue;
+      const candidateRealPath = yield* fs
+        .realPath(candidatePath)
+        .pipe(Effect.orElseSucceed(() => candidatePath));
+      if (seen.has(candidateRealPath)) continue;
+      const candidateInfo = yield* fs.stat(candidatePath).pipe(Effect.option);
+      if (
+        Option.isSome(failedInfo) &&
+        Option.isSome(candidateInfo) &&
+        failedInfo.value.dev === candidateInfo.value.dev &&
+        Option.isSome(failedInfo.value.ino) &&
+        Option.isSome(candidateInfo.value.ino) &&
+        failedInfo.value.ino.value > 0n &&
+        failedInfo.value.ino.value === candidateInfo.value.ino.value
+      ) {
+        continue;
+      }
+      seen.add(candidatePath);
+      seen.add(candidateRealPath);
+      candidates.push(candidatePath);
+    }
+    return candidates;
+  });
+
+  const profile = yield* verifyBrowserHelper(primaryExecutablePath).pipe(
+    Effect.catch((primaryError) =>
+      input.runtimeExecutablePath !== undefined
+        ? Effect.fail(primaryError)
+        : Effect.gen(function* () {
+            const fallbacks = yield* resolveFallbackNodeCandidates(primaryExecutablePath);
+            for (const candidate of fallbacks) {
+              const verified = yield* verifyBrowserHelper(candidate).pipe(Effect.option);
+              if (Option.isSome(verified)) {
+                yield* Effect.logInfo(
+                  "Antigravity browser helper fell back to installed Node after primary runtime failed preflight.",
+                  { primaryExecutablePath, fallbackExecutablePath: candidate },
+                );
+                return verified.value;
+              }
+            }
+            return yield* primaryError;
+          }),
     ),
   );
 

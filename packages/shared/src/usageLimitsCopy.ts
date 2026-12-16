@@ -61,6 +61,49 @@ export function collectExternalUsageLinks(
   );
 }
 
+function usd(amount: number) {
+  return `$${amount.toFixed(Math.abs(amount) > 0 && Math.abs(amount) < 0.01 ? 4 : 2)}`;
+}
+
+function compactCount(value: number) {
+  if (value >= 1_000_000_000)
+    return `${(value / 1_000_000_000).toFixed(2).replace(/\.?0+$/u, "")}B`;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2).replace(/\.?0+$/u, "")}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/u, "")}K`;
+  return String(value);
+}
+
+export function sub2ApiSummary(
+  limits: ServerProviderUsageLimits | undefined,
+  resolve: M = mFallback,
+) {
+  const data = limits?.sub2api;
+  if (!data) return null;
+  const items: string[] = [];
+  const remaining = data.balanceUsd ?? data.keyRemainingUsd ?? data.subscriptionRemainingUsd;
+  if (remaining !== undefined) {
+    const label =
+      data.balanceUsd !== undefined
+        ? msg("Balance")
+        : data.keyRemainingUsd !== undefined
+          ? msg("Key remaining")
+          : msg("Plan remaining");
+    items.push(`${resolve(label)} ${usd(remaining)}`);
+  }
+  if (data.todayUsd !== undefined) items.push(`${resolve(msg("Today"))} ${usd(data.todayUsd)}`);
+  if (data.todayRequests !== undefined)
+    items.push(`${resolve(msg("Requests"))} ${compactCount(data.todayRequests)}`);
+  if (data.todayTokens !== undefined)
+    items.push(`${resolve(msg("Tokens"))} ${compactCount(data.todayTokens)}`);
+  if (data.expiresAt) items.push(`${resolve(msg("Expires"))} ${data.expiresAt.slice(0, 10)} UTC`);
+  if (!items.length) return null;
+  return {
+    compact: remaining !== undefined ? usd(remaining) : items[0],
+    detail: items.join(" · "),
+    remainingUsd: remaining,
+  };
+}
+
 /** @public */
 export function limitsNotice(
   limits: ServerProviderUsageLimits,
@@ -75,6 +118,7 @@ export function limitsNotice(
   if (limits.unavailable?.reason === "probeFailed") {
     return limits.unavailable.message ?? resolve(msg("Could not read limits."));
   }
+  if (limits.sub2api) return sub2ApiSummary(limits, resolve)?.detail ?? null;
   return limits.windows.length === 0 ? resolve(msg("No limits reported.")) : null;
 }
 

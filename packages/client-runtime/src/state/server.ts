@@ -2333,6 +2333,10 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
       },
     }),
+    probeSub2Api: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:probe-sub2api",
+      tag: WS_METHODS.serverProbeSub2Api,
+    }),
     setQuotaProtection: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:set-quota-protection",
       tag: WS_METHODS.serverSetQuotaProtection,

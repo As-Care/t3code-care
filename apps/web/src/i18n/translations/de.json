@@ -23656,5 +23656,28 @@
   "1d794a06038cdfb4": "Schutz aktiviert",
   "2df25c5ea5d80eaa": "Schwellenwert fast erreicht",
   "b6ad86ad9daba9f4": "Kontingentschutz ausgelöst",
-  "2551c0a8344dd46f": "Monatliches Guthabenlimit"
+  "2551c0a8344dd46f": "Monatliches Guthabenlimit",
+  "824217f9a8d8cc7f": "Guthaben",
+  "91f6e6974218c9ea": "Verfügbares Schlüsselkontingent",
+  "c5dd3e462b190d96": "Verfügbares Plankontingent",
+  "4cce60b2b85c5fb0": "Anfragen",
+  "e3d2dd045b3c88f2": "Läuft ab",
+  "6b268e06ed44479c": "Relay",
+  "4b59c384380e035d": "Verbindung bearbeiten",
+  "41aa7fd5ba30b180": "Sub2API verbinden",
+  "a871fdc571f7c9a3": "Verbindung hergestellt",
+  "9f687597f1d07fd4": "Verbunden. Keine Nutzungsdaten verfügbar.",
+  "8db5b8b1827d098a": "Sub2API hat diesen API-Schlüssel abgelehnt.",
+  "2bf48b2ce90f7c0f": "Verbindung fehlgeschlagen. URL und API-Schlüssel überprüfen.",
+  "ecea0195303bda42": "Wird getestet…",
+  "044b2cc9f591b198": "Verbindung testen",
+  "9f1811ce8d529b68": "Eine HTTP- oder HTTPS-URL ohne Anmeldedaten, Abfrage oder Fragment eingeben.",
+  "1b494d61315360ea": "Ich verstehe, dass HTTP meinen API-Schlüssel und meine Unterhaltungen unverschlüsselt überträgt.",
+  "326f817958ad235f": [
+    "Die Autorisierung für ",
+    ["provider"],
+    " ist möglicherweise abgelaufen. Melde dich erneut an, um fortzufahren."
+  ],
+  "26b83ed7c34d31df": "Die Autorisierung dieses Kontos ist möglicherweise abgelaufen. Melde dich erneut an, um fortzufahren.",
+  "32111e0efc4c768e": "Erneut anmelden"
 }

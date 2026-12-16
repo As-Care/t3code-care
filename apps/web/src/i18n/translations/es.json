@@ -23586,5 +23586,28 @@
   "1d794a06038cdfb4": "Protección activada",
   "2df25c5ea5d80eaa": "Cerca del umbral",
   "b6ad86ad9daba9f4": "Se ha activado la protección de cuota",
-  "2551c0a8344dd46f": "Límite mensual de créditos"
+  "2551c0a8344dd46f": "Límite mensual de créditos",
+  "824217f9a8d8cc7f": "Saldo",
+  "91f6e6974218c9ea": "Cuota restante de la clave",
+  "c5dd3e462b190d96": "Cuota restante del plan",
+  "4cce60b2b85c5fb0": "Solicitudes",
+  "e3d2dd045b3c88f2": "Caduca",
+  "6b268e06ed44479c": "Relay",
+  "4b59c384380e035d": "Editar conexión",
+  "41aa7fd5ba30b180": "Conectar Sub2API",
+  "a871fdc571f7c9a3": "Conexión establecida",
+  "9f687597f1d07fd4": "Conectado. No hay datos de uso disponibles.",
+  "8db5b8b1827d098a": "Sub2API rechazó esta clave de API.",
+  "2bf48b2ce90f7c0f": "No se pudo conectar. Comprueba la URL y la clave de API.",
+  "ecea0195303bda42": "Probando…",
+  "044b2cc9f591b198": "Probar conexión",
+  "9f1811ce8d529b68": "Introduce una URL HTTP o HTTPS sin credenciales, consulta ni fragmento.",
+  "1b494d61315360ea": "Entiendo que HTTP envía mi clave de API y mis conversaciones sin cifrar.",
+  "326f817958ad235f": [
+    "Es posible que la autorización de ",
+    ["provider"],
+    " haya expirado. Vuelve a iniciar sesión para continuar."
+  ],
+  "26b83ed7c34d31df": "Es posible que la autorización de esta cuenta haya expirado. Vuelve a iniciar sesión para continuar.",
+  "32111e0efc4c768e": "Iniciar sesión de nuevo"
 }

@@ -8,10 +8,17 @@ import {
   userInputRequestQuestions,
 } from "@t3tools/client-runtime/work-log/user-input";
 import {
+  AuthProvidersManageScope,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type EnvironmentId,
+  type OrchestrationV2TurnItem,
+  type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  isProviderSessionAuthRecoveryError,
+  resolveErrorProviderInstanceId,
+} from "@t3tools/client-runtime/work-log/provider-auth-recovery";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useSyncLayout } from "@legendapp/list/react";
 import { Link } from "@tanstack/react-router";
@@ -48,6 +55,7 @@ import {
   ChevronRightIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
+  KeyRoundIcon,
   XIcon,
   RotateCcwIcon,
 } from "lucide-react";
@@ -56,20 +64,23 @@ import { Button, InlineButton } from "../ui/button";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
-import { useThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useThreadShell } from "../../state/entities";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { formatProviderDriverKindLabel } from "../../providerModels";
 import { useEnvironmentQuerySelector } from "../../state/query";
 import { useTurnItemDetail } from "../../state/queries";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { workEntryDisplayLabel, workEntryReadOutput } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { FetchedToolOutput, TurnItemDetailStatus, V2ItemInspector } from "./V2ItemInspector";
-import { SubagentNotificationLink } from "./V2LifecycleRow";
+import { SubagentNotificationLink, type HandoffTimelineRun } from "./V2LifecycleRow";
 import {
   TimelineRowCtx,
   TimelineRowActivityCtx,
@@ -533,6 +544,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             {item.failure.message}
           </p>
         ) : null}
+        {isProviderSessionAuthRecoveryError(item) ? (
+          <ProviderSessionAuthRecoveryAction
+            environmentId={ctx.activeThreadEnvironmentId}
+            threadRef={ctx.threadRef}
+            item={item}
+            runs={ctx.runs}
+          />
+        ) : null}
         {verificationUrl !== undefined ? (
           <div className="ms-7.5 pb-1">
             <Button
@@ -975,6 +994,56 @@ function QuestionAnswerHistory({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function ProviderSessionAuthRecoveryAction(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef | null;
+  readonly item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>;
+  readonly runs: ReadonlyArray<HandoffTimelineRun>;
+}) {
+  const gt = useGT();
+  const canManageProviders = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  const thread = useQuietThreadShell(props.threadRef);
+  const providers = useAtomValue(serverEnvironment.providersValueAtom(props.environmentId));
+  if (!canManageProviders) return null;
+  const instanceId = resolveErrorProviderInstanceId({
+    item: props.item,
+    runs: props.runs,
+    fallbackInstanceId: thread?.providerInstanceId ?? thread?.modelSelection.instanceId,
+  });
+  const matchedProvider =
+    instanceId === null
+      ? undefined
+      : providers?.find((provider) => provider.instanceId === instanceId);
+  const providerName = matchedProvider
+    ? matchedProvider.displayName?.trim() || formatProviderDriverKindLabel(matchedProvider.driver)
+    : null;
+  return (
+    <div className="ms-7.5 flex flex-wrap items-center gap-2 pb-1">
+      <p className="text-xs text-muted-foreground">
+        {providerName !== null
+          ? gt`Authorization for ${{ provider: providerName }} may have expired. Sign in again to continue.`
+          : gt`This account's authorization may have expired. Sign in again to continue.`}
+      </p>
+      <Button
+        size="xs"
+        variant="outline"
+        render={
+          <Link
+            to="/settings/providers"
+            search={{
+              environmentId: props.environmentId,
+              ...(instanceId ? { instanceId } : {}),
+            }}
+          />
+        }
+      >
+        <KeyRoundIcon aria-hidden />
+        <T>Sign in again</T>
+      </Button>
     </div>
   );
 }
