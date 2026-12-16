@@ -50,14 +50,19 @@ async function plan({ github, context, core }) {
 }
 
 const digest = (data) => createHash("sha256").update(data).digest("hex");
+function verifyChecksum(name, data, checksum) {
+  const hash = digest(data);
+  // Git Bash uses the binary marker (*) for EXEs. macOS shasum uses a space.
+  if (!data.length || ![hash + "  " + name, hash + " *" + name].includes(checksum.trimEnd()))
+    throw new Error("Invalid checksum for " + name);
+}
 function readAssets(tag) {
   const files = new Map();
   for (const suffix of ["arm64.dmg", "x64.exe"]) {
     const name = "T3-Code-Care-" + tag.slice(1) + "-" + suffix;
     const data = fs.readFileSync("assets/" + name);
     const checksum = fs.readFileSync("assets/" + name + ".sha256", "utf8");
-    if (!data.length || checksum.trim() !== digest(data) + "  " + name)
-      throw new Error("Invalid checksum for " + name);
+    verifyChecksum(name, data, checksum);
     files.set(name, data);
     files.set(name + ".sha256", Buffer.from(checksum));
   }
@@ -183,4 +188,4 @@ async function publish({ github, context, core }) {
   });
 }
 
-module.exports = { plan, publish, releasePlan, replaceAssets, checkTarget };
+module.exports = { plan, publish, releasePlan, replaceAssets, checkTarget, verifyChecksum };

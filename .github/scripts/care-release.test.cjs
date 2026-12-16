@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
-const { releasePlan, replaceAssets, checkTarget } = require("./care-release.cjs");
+const { releasePlan, replaceAssets, checkTarget, verifyChecksum } = require("./care-release.cjs");
 const tag = "v0.1.16-care.2";
 const manual = (mode, version = tag) => ({
   eventName: "workflow_dispatch",
@@ -9,6 +9,14 @@ const manual = (mode, version = tag) => ({
   payload: { inputs: { mode, tag: version } },
 });
 const push = { eventName: "push", ref: "refs/tags/" + tag, payload: { created: true } };
+test("verifies macOS and Git Bash checksum formats against the exact installer", () => {
+  const data = Buffer.from("installer");
+  const hash = createHash("sha256").update(data).digest("hex");
+  verifyChecksum("app.dmg", data, hash + "  app.dmg\n");
+  verifyChecksum("app.exe", data, hash + " *app.exe\r\n");
+  assert.throws(() => verifyChecksum("app.exe", data, hash + " *other.exe"));
+  assert.throws(() => verifyChecksum("app.exe", data, "0".repeat(64) + " *app.exe"));
+});
 test("only new Care tags publish automatically", () => {
   assert.equal(releasePlan({ ...push, ref: "refs/heads/custom" }).mode, "check");
   assert.deepEqual(releasePlan(push), { mode: "release", tag, version: "0.1.16" });
