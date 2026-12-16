@@ -90,7 +90,7 @@ jobs:
           security unlock-keychain -p "$pass" "$keychain"
           security import "$RUNNER_TEMP/care.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain"
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
           security find-certificate -c 'T3 Code Care Local Signing' -p "$keychain" > "$RUNNER_TEMP/care.pem"
           sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/care.pem"
           security find-identity -v -p codesigning | grep -F "$T3CODE_MACOS_LOCAL_SIGN_IDENTITY"
@@ -102,13 +102,17 @@ jobs:
           vp run dist:desktop:artifact --platform mac --target dmg --arch arm64 --build-version "$VERSION"
       - name: Remove temporary signing keychain
         if: always()
+        timeout-minutes: 2
         run: |
-          if [[ -f "$RUNNER_TEMP/care.keychain-db" ]]; then
-            security delete-keychain "$RUNNER_TEMP/care.keychain-db"
+          keychain="$RUNNER_TEMP/care.keychain-db"
+          if [[ -f "$keychain" ]]; then
+            security lock-keychain "$keychain"
+            security list-keychains -d user -s "$HOME/Library/Keychains/login.keychain-db"
+            rm -f "$keychain" "$keychain"-*
           fi
-          if [[ -f "$RUNNER_TEMP/care.pem" ]]; then
-            sudo security remove-trusted-cert -d "$RUNNER_TEMP/care.pem"
-          fi
+          # Removing the public trust root can request interactive authorization.
+          # It expires with this single-use hosted VM. The private key was only in the file above.
+          rm -f "$RUNNER_TEMP/care.pem" "$RUNNER_TEMP/care.p12"
       - name: Verify disk image and open a test thread
         run: |
           set -euo pipefail
