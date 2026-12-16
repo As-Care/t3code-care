@@ -191,6 +191,47 @@ function computeThroughputTps(contextWindow: ContextWindowSnapshot | null): numb
   return output / (contextWindow.durationMs / 1000);
 }
 
+const FIVE_HOURS_MS = 5 * 60 * 60_000;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60_000;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60_000;
+
+export function formatCompactResetCountdown(remainingMs: number): string | null {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) return null;
+  const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  if (totalMinutes < 1_440) {
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    return minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`;
+  }
+  const days = Math.floor(totalMinutes / 1_440);
+  const hours = Math.floor((totalMinutes % 1_440) / 60);
+  return hours > 0 ? `${days}d${hours}h` : `${days}d`;
+}
+
+export function computeResetProgressPercent(
+  window: ServerProviderUsageWindow | null,
+  nowMs: number,
+): number | null {
+  if (!window?.resetsAt) return null;
+  const remainingMs = Date.parse(window.resetsAt) - nowMs;
+  if (!Number.isFinite(remainingMs)) return null;
+  const totalMs =
+    window.windowDurationMins != null && window.windowDurationMins > 0
+      ? window.windowDurationMins * 60_000
+      : window.kind === "session" || /5h|5-hour/i.test(window.label)
+        ? FIVE_HOURS_MS
+        : window.kind === "weekly" || /week/i.test(window.label)
+          ? SEVEN_DAYS_MS
+          : window.kind === "monthly" || /month/i.test(window.label)
+            ? THIRTY_DAYS_MS
+            : null;
+  if (totalMs === null || totalMs <= 0) return null;
+  if (remainingMs <= 0) return 100;
+  const elapsedFraction = 1 - Math.min(1, Math.max(0, remainingMs / totalMs));
+  return Math.round(elapsedFraction * 100);
+}
+
 function quotaToneText(remaining: number): string {
   if (remaining <= 15) return "text-error-foreground";
   if (remaining <= 30) return "text-warning-foreground";
@@ -460,6 +501,16 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
 
   const sessionCountdown = formatResetCountdown(primarySessionWindow);
   const weeklyCountdown = formatResetCountdown(primaryWeeklyWindow);
+  const sessionCompactCountdown = primarySessionWindow?.resetsAt
+    ? formatCompactResetCountdown(Date.parse(primarySessionWindow.resetsAt) - now)
+    : null;
+  const weeklyCompactCountdown = primaryWeeklyWindow?.resetsAt
+    ? formatCompactResetCountdown(Date.parse(primaryWeeklyWindow.resetsAt) - now)
+    : null;
+  const sessionResetProgress =
+    primary5hRemaining !== null ? computeResetProgressPercent(primarySessionWindow, now) : null;
+  const weeklyResetProgress =
+    primaryWeeklyRemaining !== null ? computeResetProgressPercent(primaryWeeklyWindow, now) : null;
   const { session: poolSessionWindow, weekly: poolWeeklyWindow } = findSessionAndWeeklyWindows(
     currentGroup?.windows ?? [],
   );
@@ -491,6 +542,14 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
   const relaySummary = sub2ApiSummary(activeProvider?.usageLimits, m);
   const hasQuotaData =
     relaySummary !== null || primary5hRemaining !== null || primaryWeeklyRemaining !== null;
+  const hasDualQuotaRows =
+    relaySummary === null && primary5hRemaining !== null && primaryWeeklyRemaining !== null;
+  const hasAnyResetInfo =
+    relaySummary === null &&
+    ((primary5hRemaining !== null &&
+      (sessionCompactCountdown !== null || sessionResetProgress !== null)) ||
+      (primaryWeeklyRemaining !== null &&
+        (weeklyCompactCountdown !== null || weeklyResetProgress !== null)));
   if (!hasContextData && !hasQuotaData && protectionTone === "off") return null;
 
   const cachedTokens =
@@ -558,7 +617,12 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
               data-composer-context-prism-pill="true"
               aria-label={gt`Context window and current account quota`}
               aria-description={hint}
-              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-background/80 px-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums @max-[23rem]/composer-footer:px-1.5 outline-none transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-accent/80 data-popup-open:text-foreground"
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-border/70 bg-background/80 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-accent/80 data-popup-open:text-foreground",
+                hasDualQuotaRows
+                  ? "min-h-9 rounded-xl px-2.5 py-1 @max-[27rem]/composer-footer:min-h-7 @max-[27rem]/composer-footer:rounded-full @max-[27rem]/composer-footer:px-2 @max-[27rem]/composer-footer:py-0.5 @max-[23rem]/composer-footer:px-1.5"
+                  : "h-7 rounded-full px-2 @max-[23rem]/composer-footer:px-1.5",
+              )}
             />
           }
         >
@@ -578,60 +642,122 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
             </span>
           ) : hasQuotaData ? (
             <span
+              data-composer-quota-stacked={hasDualQuotaRows ? "true" : "false"}
               className={cn(
-                "inline-flex items-center gap-1 text-end",
-                primary5hRemaining !== null &&
-                  primaryWeeklyRemaining !== null &&
-                  "@max-[27rem]/composer-footer:inline-grid @max-[27rem]/composer-footer:grid-cols-[max-content_max-content] @max-[27rem]/composer-footer:gap-y-0 @max-[27rem]/composer-footer:text-2xs @max-[27rem]/composer-footer:leading-3",
+                hasDualQuotaRows
+                  ? cn(
+                      "inline-grid items-center gap-x-1.5 gap-y-0.5 text-2xs leading-3.5",
+                      hasAnyResetInfo
+                        ? "grid-cols-[max-content_max-content_max-content_max-content] @max-[32rem]/composer-footer:grid-cols-[max-content_max-content_max-content] @max-[27rem]/composer-footer:grid-cols-[max-content_max-content] @max-[27rem]/composer-footer:gap-x-1 @max-[27rem]/composer-footer:gap-y-0 @max-[27rem]/composer-footer:leading-3"
+                        : "grid-cols-[max-content_max-content] gap-x-1 gap-y-0 leading-3",
+                    )
+                  : "inline-flex items-center gap-1.5 text-end",
               )}
             >
               {primary5hRemaining !== null ? (
                 <>
-                  <span className="max-w-14 truncate text-muted-foreground">
+                  <span className="max-w-12 truncate text-start text-muted-foreground">
                     {customSessionLabel ?? "5h"}
                   </span>
                   <span
                     className={cn(
-                      "font-semibold",
+                      "text-end font-semibold",
                       sessionMark?.textClass ?? quotaToneText(primary5hRemaining),
                     )}
                   >
                     {primary5hRemaining}%
                   </span>
+                  {hasAnyResetInfo ? (
+                    <>
+                      {hasDualQuotaRows || sessionResetProgress !== null ? (
+                        <span
+                          aria-hidden="true"
+                          data-quota-reset-bar="session"
+                          className={cn(
+                            "relative h-1 w-9 overflow-hidden rounded-full @max-[32rem]/composer-footer:hidden",
+                            sessionResetProgress !== null && "bg-muted-foreground/20",
+                          )}
+                        >
+                          {sessionResetProgress !== null ? (
+                            <span
+                              className="block h-full rounded-full bg-info/75"
+                              style={{ width: `${Math.max(4, sessionResetProgress)}%` }}
+                            />
+                          ) : null}
+                        </span>
+                      ) : null}
+                      {hasDualQuotaRows || sessionCompactCountdown !== null ? (
+                        <span
+                          data-quota-reset-countdown="session"
+                          className="text-end text-3xs text-muted-foreground/85 @max-[27rem]/composer-footer:hidden"
+                        >
+                          {sessionCompactCountdown ?? ""}
+                        </span>
+                      ) : null}
+                    </>
+                  ) : null}
                 </>
-              ) : null}
-              {primary5hRemaining !== null && primaryWeeklyRemaining !== null ? (
-                <span
-                  aria-hidden="true"
-                  className="text-muted-foreground/45 @max-[27rem]/composer-footer:hidden"
-                >
-                  ·
-                </span>
               ) : null}
               {primaryWeeklyRemaining !== null ? (
                 <>
-                  <span className="text-muted-foreground">
+                  <span className="text-start text-muted-foreground">
                     <T>7d</T>
                   </span>
                   <span
                     className={cn(
-                      "font-semibold",
+                      "text-end font-semibold",
                       weeklyMark?.textClass ?? quotaToneText(primaryWeeklyRemaining),
                     )}
                   >
                     {primaryWeeklyRemaining}%
                   </span>
+                  {hasAnyResetInfo ? (
+                    <>
+                      {hasDualQuotaRows || weeklyResetProgress !== null ? (
+                        <span
+                          aria-hidden="true"
+                          data-quota-reset-bar="weekly"
+                          className={cn(
+                            "relative h-1 w-9 overflow-hidden rounded-full @max-[32rem]/composer-footer:hidden",
+                            weeklyResetProgress !== null && "bg-muted-foreground/20",
+                          )}
+                        >
+                          {weeklyResetProgress !== null ? (
+                            <span
+                              className="block h-full rounded-full bg-primary/65"
+                              style={{ width: `${Math.max(4, weeklyResetProgress)}%` }}
+                            />
+                          ) : null}
+                        </span>
+                      ) : null}
+                      {hasDualQuotaRows || weeklyCompactCountdown !== null ? (
+                        <span
+                          data-quota-reset-countdown="weekly"
+                          className="text-end text-3xs text-muted-foreground/85 @max-[27rem]/composer-footer:hidden"
+                        >
+                          {weeklyCompactCountdown ?? ""}
+                        </span>
+                      ) : null}
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </span>
           ) : null}
           {hasContextData && hasQuotaData ? (
-            <span
-              aria-hidden="true"
-              className="text-muted-foreground/45 @max-[27rem]/composer-footer:hidden"
-            >
-              ·
-            </span>
+            hasDualQuotaRows ? (
+              <span
+                aria-hidden="true"
+                className="h-5 w-px shrink-0 bg-border/70 @max-[27rem]/composer-footer:hidden"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="text-muted-foreground/45 @max-[27rem]/composer-footer:hidden"
+              >
+                ·
+              </span>
+            )
           ) : null}
           {cacheHitRate !== null ? (
             <span className="inline-flex items-center gap-1 @max-[44rem]/composer-footer:hidden">
@@ -654,12 +780,20 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
           {hasContextData ? (
             <span
               className={cn(
-                "inline-flex items-center gap-1 font-medium text-foreground/90",
+                "inline-flex items-center font-medium text-foreground/90",
+                hasDualQuotaRows
+                  ? "flex-col justify-center gap-0.5 leading-none @max-[27rem]/composer-footer:flex-row @max-[27rem]/composer-footer:gap-1"
+                  : "gap-1",
                 hasQuotaData && protectionTone !== "off" && "@max-[18rem]/composer-footer:hidden",
               )}
             >
               <ContextRing percent={usedPct} />
-              <span className="@max-[22rem]/composer-footer:hidden">
+              <span
+                className={cn(
+                  "@max-[22rem]/composer-footer:hidden",
+                  hasDualQuotaRows && "text-3xs leading-none @max-[27rem]/composer-footer:text-xs",
+                )}
+              >
                 {maxTokens !== null
                   ? `${usedPct}%`
                   : formatContextWindowTokens(usedTokens, formattingLocale)}

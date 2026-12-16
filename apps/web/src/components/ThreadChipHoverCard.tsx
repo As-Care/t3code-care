@@ -8,7 +8,7 @@ import type { useProject } from "~/state/entities";
 import { useEnvironmentProviders } from "~/state/environments";
 import { textDirection } from "~/textDirection";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
-import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
+import { ProviderInstanceIcon, resolveProviderIconDriverKind } from "./chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadHoverCard } from "./ThreadHoverCard";
 import { ThreadPullRequestsMiniList } from "./ThreadStatusIndicators";
@@ -77,7 +77,10 @@ export function ThreadChipHoverCard(props: {
       {provider && modelLabel ? (
         <div className="flex min-w-0 items-center gap-2">
           <ProviderInstanceIcon
-            driverKind={provider.driver}
+            driverKind={resolveProviderIconDriverKind(
+              provider.driver,
+              provider.auth.type === "sub2api",
+            )}
             displayName={resolveProviderInstanceDisplayName(provider)}
             acpRegistryIconUrl={provider.iconUrl}
             iconClassName="size-3 shrink-0 opacity-60"

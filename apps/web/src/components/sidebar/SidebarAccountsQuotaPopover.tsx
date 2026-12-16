@@ -702,7 +702,7 @@ function AccountQuotaItem(props: {
       data-account-expanded={isExpanded ? "true" : "false"}
       className={cn(
         "@container/account flex flex-col gap-2.5 rounded-xl border transition-colors",
-        viewMode === "list" ? "p-2.5" : "p-3",
+        viewMode === "list" ? "p-2.5" : cn("p-3", !isExpanded && "min-h-30"),
         containerToneClass,
       )}
     >
@@ -773,7 +773,7 @@ function AccountQuotaItem(props: {
           ) : (
             <>
               <ProviderInstanceIcon
-                driverKind={provider.driver}
+                driverKind={iconDriverKind}
                 displayName={entry.displayName}
                 accentColor={provider.accentColor}
                 showBadge={Boolean(provider.displayName)}
