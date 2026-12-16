@@ -112,22 +112,22 @@ jobs:
       - name: Verify disk image and open a test thread
         run: |
           set -euo pipefail
-          mkdir assets
+          mkdir care-installers
           image="T3-Code-Care-${TAG#v}-arm64.dmg"
-          mv release/*.dmg "assets/$image"
-          hdiutil verify "assets/$image"
+          mv release/*.dmg "care-installers/$image"
+          hdiutil verify "care-installers/$image"
           mount="$RUNNER_TEMP/care-mount"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "assets/$image"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "care-installers/$image"
           trap 'hdiutil detach "$mount" -force' EXIT
           app="$mount/T3 Code (Care).app"
           node scripts/smoke-desktop-app.ts --executable "$app/Contents/MacOS/T3 Code (Care)"
-          cd assets
+          cd care-installers
           shasum -a 256 "$image" > "$image.sha256"
       - &upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: care-${{ runner.os }}-${{ needs.check.outputs.tag }}
-          path: assets/*
+          path: care-installers/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -191,10 +191,10 @@ jobs:
           set -euo pipefail
           unset GITHUB_REPOSITORY
           vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "$VERSION" --wsl-runtime "wsl/t3-$VERSION-linux-x64.tar.gz"
-          mkdir assets
+          mkdir care-installers
           exe="T3-Code-Care-${TAG#v}-x64.exe"
-          mv release/*.exe "assets/$exe"
-          cd assets
+          mv release/*.exe "care-installers/$exe"
+          cd care-installers
           sha256sum "$exe" > "$exe.sha256"
       - *upload
 
