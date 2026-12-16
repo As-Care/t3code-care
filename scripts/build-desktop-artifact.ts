@@ -2851,13 +2851,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   mockUpdateServerPort: number | undefined,
   macSigning:
     | { readonly entitlementsPath: string; readonly provisioningProfilePath: string }
-    | { readonly entitlementsPath: string; readonly identity: string }
+    | { readonly entitlementsPath: string; readonly identity: string; readonly localDmg?: boolean }
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
 ) {
   const identity = macSigning && "identity" in macSigning ? macSigning.identity : undefined;
   const standaloneDmg = identity !== undefined && target === "dmg";
+  const localDmg = standaloneDmg && macSigning && "identity" in macSigning && macSigning.localDmg;
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
@@ -2981,7 +2982,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             forceCodeSigning: true,
             // The standalone flow notarizes the outer disk image once it has been signed.
             notarize: false,
-            ...(standaloneDmg ? {} : { timestamp: "none" }),
+            ...(!standaloneDmg || localDmg ? { timestamp: "none" } : {}),
           }
         : {}),
     };
@@ -2990,7 +2991,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   if (platform === "mac" && target === "dmg") {
     buildConfig.dmg = {
       // Stapling changes the file after electron-builder would have hashed it for updates.
-      ...(standaloneDmg ? { sign: true, writeUpdateInfo: false } : {}),
+      ...(standaloneDmg ? { sign: !localDmg, writeUpdateInfo: false } : {}),
       // Finder caches DMG backgrounds by volume name; give each installer its own.
       title: `${resolveDesktopProductName(version)} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
@@ -3870,7 +3871,13 @@ export const localMacSigningIdentity = Effect.fn("localMacSigningIdentity")(func
       reason: "--notary-profile requires --platform mac --target dmg without --signed.",
     });
   }
-  if (!standalone && (platform !== "mac" || signed || target !== "dir" || configured === undefined))
+  if (
+    !standalone &&
+    (platform !== "mac" ||
+      signed ||
+      (target !== "dir" && target !== "dmg") ||
+      configured === undefined)
+  )
     return undefined;
 
   const identity = configured?.trim().toUpperCase();
@@ -4296,7 +4303,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
             provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
           }
         : localMacIdentity
-          ? { entitlementsPath: macEntitlementsPath, identity: localMacIdentity }
+          ? {
+              entitlementsPath: macEntitlementsPath,
+              identity: localMacIdentity,
+              localDmg: !options.notaryProfile,
+            }
           : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
@@ -4491,6 +4502,35 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   if (localMacIdentity && options.notaryProfile) {
     yield* notarizeStandaloneDmg(stageDistDir, localMacIdentity, options.notaryProfile);
+  }
+
+  if (localMacIdentity && options.target === "dmg" && !options.notaryProfile) {
+    // electron-builder only discovers Apple-issued identities for disk images.
+    const images = (yield* fs.readDirectory(stageDistDir)).filter((name) => name.endsWith(".dmg"));
+    if (images.length !== 1) {
+      return yield* new MacSigningError({ reason: "Expected one DMG for local signing." });
+    }
+    const image = path.join(stageDistDir, images[0]!);
+    yield* runCommand(
+      ChildProcess.make("/usr/bin/codesign", [
+        "--sign",
+        localMacIdentity,
+        "--identifier",
+        DESKTOP_APP_ID + ".care.dmg",
+        "--timestamp=none",
+        image,
+      ]),
+      { label: "Sign the local DMG", verbose: false },
+    );
+    yield* runCommand(
+      ChildProcess.make("/usr/bin/codesign", [
+        "--verify",
+        "--strict",
+        `-R=certificate leaf = H"${localMacIdentity}"`,
+        image,
+      ]),
+      { label: "Verify the local DMG signer", verbose: false },
+    );
   }
 
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(

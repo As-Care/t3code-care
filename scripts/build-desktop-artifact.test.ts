@@ -398,7 +398,14 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         createBuildConfig("mac", target, "0.0.33", false, true, 8000, signing);
       const dir = yield* config("dir");
       const dmg = yield* config("dmg");
-      for (const build of [dir, dmg]) {
+      const local = yield* createBuildConfig("mac", "dmg", "0.0.33", false, true, 8000, {
+        ...signing,
+        localDmg: true,
+      });
+      assert.nestedPropertyVal(local, "mac.timestamp", "none");
+      assert.nestedPropertyVal(local, "dmg.sign", false);
+      assert.isNull(local.publish);
+      for (const build of [dir, dmg, local]) {
         assert.include(build.mac as Record<string, unknown>, {
           identity: signing.identity,
           entitlements: signing.entitlementsPath,
