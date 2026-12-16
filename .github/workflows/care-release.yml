@@ -62,7 +62,7 @@ jobs:
   mac:
     needs: check
     if: needs.check.outputs.mode != 'check'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     environment: care-macos
     env:

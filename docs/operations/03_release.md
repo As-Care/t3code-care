@@ -1,5 +1,24 @@
 # Release Runbook
 
+## T3 Code (Care) desktop builds
+
+In `As-Care/t3code-care`, push changes to `custom`. An ordinary push only runs checks.
+Use [Care desktop release](https://github.com/As-Care/t3code-care/actions/workflows/care-release.yml) for installers. Keep `custom` at the chosen commit until publication finishes.
+
+| Goal                  | Trigger                                                                                                | Result                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Test installers       | **Run workflow** on `custom`, choose `test` and enter a version such as `v0.1.16-care.2`               | Download the two `care-*` artifacts from the run within seven days. No tag or release changes.                                                           |
+| Publish a new version | Push a new `vX.Y.Z-care.N` tag at the current tip of `custom`                                          | Creates a release after both platforms pass. Include `docs/releases/<tag>.md` in the commit for custom notes, or let GitHub generate them.               |
+| Replace installers    | **Run workflow** on `custom`, choose `update` and enter the exact tag of an editable published release | Builds current `custom`, keeps the tag in place and records the build commit in the release notes. Use this only when the tag may point to older source. |
+
+The app version is `X.Y.Z`. Installer filenames include the Care revision. Each release includes an Apple Silicon DMG, an unsigned Windows x64 installer with WSL support, SHA-256 files and, when present, `docs/releases/<tag>-quickstart.txt`. This workflow does not publish an in-app update feed.
+
+The DMG and app use the Care self-signed identity without Apple notarization. Keep `CARE_P12` (base64 of the password-protected PKCS#12 identity) and `CARE_P12_PASSWORD` in the `care-macos` environment restricted to `custom` and Care tags. Limit write access to trusted maintainers who may use this key. When rotating it, update the pinned fingerprint in the workflow too.
+
+If publication fails, inspect the release and any draft before retrying. The publisher verifies staged uploads and attempts to restore previous names on failure. An interrupted run may leave files named `care-<run>-<attempt>-old-*` or `-new-*`. Check hashes and restore missing downloads before removing any backups. For a failed new release, remove only an unused draft from that run before rerunning it. Keep the tag intact.
+
+## Upstream T3 Code releases
+
 Unified release workflow: `.github/workflows/release.yml`. Beta is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds).
 
 ## Channels and triggers

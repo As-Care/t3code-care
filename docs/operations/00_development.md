@@ -104,7 +104,7 @@ Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
-For a consistent signing identity across local macOS builds, run `security find-identity -v -p codesigning` and set `T3CODE_MACOS_LOCAL_SIGN_IDENTITY` in the repository's ignored `.env.local` to the certificate's 40-character fingerprint. The `--platform mac --target dir` build checks that identity and verifies the app signature. With no fingerprint configured, local builds still use ad hoc signing and macOS may ask for permissions after each rebuild.
+For a consistent signing identity across local macOS builds, run `security find-identity -v -p codesigning` and set `T3CODE_MACOS_LOCAL_SIGN_IDENTITY` in the repository's ignored `.env.local` to the certificate's 40-character fingerprint. The `--platform mac --target dir` build checks that identity and verifies the app signature. With the fingerprint set, `vp run dist:desktop:dmg:arm64` signs and verifies both the app and disk image without notarization. With no fingerprint configured, local builds still use ad hoc signing and macOS may ask for permissions after each rebuild.
 
 To share a standalone DMG, select a **Developer ID Application** identity and save notarization credentials in Keychain with `xcrun notarytool store-credentials`. Pass the saved profile name when you are ready to submit the signed disk image to Apple.
 
