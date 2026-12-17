@@ -12,6 +12,7 @@ import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCi
 import {
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  findHandoffAtProviderThreadStart,
   findProviderHandoffAtRewindBoundary,
   latestProviderTurnForAttempt,
   withMessageSenderNote,
@@ -1024,11 +1025,16 @@ export const layer: Layer.Layer<
         firstDestination > Math.max(1, contextBoundary) &&
         providerThread !== undefined &&
         projection.contextHandoffs.length > 0
-          ? findProviderHandoffAtRewindBoundary(
+          ? (findProviderHandoffAtRewindBoundary(
               providerThread,
               projection.runs.find((source) => source.ordinal === firstDestination - 1),
               projection.contextHandoffs,
-            )
+            ) ??
+            findHandoffAtProviderThreadStart(
+              providerThread,
+              projection.runs.find((source) => source.ordinal === firstDestination - 1),
+              projection.contextHandoffs,
+            ))
           : undefined;
       const isRewoundBoundaryHandoff =
         firstHandoff !== undefined &&

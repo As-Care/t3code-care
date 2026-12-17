@@ -98,6 +98,8 @@ type UsageLimitsProbeResult =
         readonly email?: string | undefined;
         readonly workspaceId?: string | undefined;
         readonly label?: string | undefined;
+        readonly subscriptionActiveStart?: string | undefined;
+        readonly subscriptionExpiresAt?: string | undefined;
       };
     };
 
@@ -587,27 +589,48 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       const baseAuth = state.snapshot.auth;
       let nextAuth = baseAuth;
       if (probedSwitched && probedAuth) {
-        const { email: _e, workspaceId: _w, label: _l, ...restAuth } = baseAuth;
+        const {
+          email: _e,
+          workspaceId: _w,
+          label: _l,
+          subscriptionActiveStart: _s,
+          subscriptionExpiresAt: _x,
+          ...restAuth
+        } = baseAuth;
         nextAuth = {
           ...restAuth,
           ...(probedAuth.email ? { email: probedAuth.email } : {}),
           ...(probedAuth.workspaceId ? { workspaceId: probedAuth.workspaceId } : {}),
           ...(probedAuth.label ? { label: probedAuth.label } : {}),
+          ...(probedAuth.subscriptionActiveStart
+            ? { subscriptionActiveStart: probedAuth.subscriptionActiveStart }
+            : {}),
+          ...(probedAuth.subscriptionExpiresAt
+            ? { subscriptionExpiresAt: probedAuth.subscriptionExpiresAt }
+            : {}),
         };
       } else if (probedAuth) {
         const email = baseAuth.email ?? probedAuth.email;
         const workspaceId = baseAuth.workspaceId ?? probedAuth.workspaceId;
         const label = probedAuth.label ?? baseAuth.label;
+        const subscriptionActiveStart =
+          probedAuth.subscriptionActiveStart ?? baseAuth.subscriptionActiveStart;
+        const subscriptionExpiresAt =
+          probedAuth.subscriptionExpiresAt ?? baseAuth.subscriptionExpiresAt;
         if (
           email !== baseAuth.email ||
           workspaceId !== baseAuth.workspaceId ||
-          label !== baseAuth.label
+          label !== baseAuth.label ||
+          subscriptionActiveStart !== baseAuth.subscriptionActiveStart ||
+          subscriptionExpiresAt !== baseAuth.subscriptionExpiresAt
         ) {
           nextAuth = {
             ...baseAuth,
             ...(email ? { email } : {}),
             ...(workspaceId ? { workspaceId } : {}),
             ...(label ? { label } : {}),
+            ...(subscriptionActiveStart ? { subscriptionActiveStart } : {}),
+            ...(subscriptionExpiresAt ? { subscriptionExpiresAt } : {}),
           };
         }
       }

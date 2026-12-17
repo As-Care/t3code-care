@@ -19,6 +19,7 @@ import { ProviderDriverError } from "../Errors.ts";
 import { createCodexAdapterV2 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import {
   checkCodexProviderStatus,
+  extractCodexSubscriptionFromIdToken,
   makePendingCodexProvider,
   probeCodexSkillsForCwd,
 } from "../CodexProvider.ts";
@@ -119,6 +120,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       },
       externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/#settings/Usage" },
     };
+    const managedSubscription = extractCodexSubscriptionFromIdToken(saved.value.idToken);
     const managedAuth = {
       subscriptionSharing: true,
       profileId: saved.value.clientId,
@@ -126,6 +128,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       type: "chatgpt",
       label: "ChatGPT",
       ...(saved.value.email?.trim() ? { email: saved.value.email.trim() } : {}),
+      ...managedSubscription,
     };
     return yield* runtime.auth.controller.withAccess!(runtime.resolve).pipe(
       Effect.flatMap((effective) =>

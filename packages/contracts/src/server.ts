@@ -81,6 +81,8 @@ export const ServerProviderAuth = Schema.Struct({
   action: Schema.optional(AcpRegistryUrlAuthAction),
   canLogout: Schema.optional(Schema.Boolean),
   subscriptionSharing: Schema.optional(Schema.Boolean),
+  subscriptionActiveStart: Schema.optional(IsoDateTime),
+  subscriptionExpiresAt: Schema.optional(IsoDateTime),
   profileId: Schema.optional(TrimmedNonEmptyString),
   workspaceId: Schema.optional(TrimmedNonEmptyString),
   /** Origin of the custom endpoint the instance sends its requests to. */

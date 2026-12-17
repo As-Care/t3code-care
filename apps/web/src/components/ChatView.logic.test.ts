@@ -996,6 +996,73 @@ describe("deriveAvailableRevertTurnCounts", () => {
     );
     expect([...available.values()].toSorted()).toEqual([0, 1, 3]);
   });
+
+  it("offers Edit from here when the first run on a switched provider thread is interrupted before provider start", () => {
+    const base = projection({ providerSessionId: ProviderSessionId.make("session") });
+    const [a, b] = base.runs;
+    if (!a || !b) throw new Error("expected fixture runs");
+    const now = "2026-04-12T00:00:00.000Z";
+    const handoffId = ContextHandoffId.make("handoff-unstarted");
+    const state = {
+      ...base,
+      providerThreads: [
+        {
+          ...base.providerThreads[0]!,
+          firstRunOrdinal: 2,
+          lastRunOrdinal: 2,
+          nativeThreadRef: null,
+        },
+      ],
+      runs: [
+        { ...a, status: "completed" as const, providerThreadId: otherProviderThreadId },
+        { ...b, status: "interrupted" as const, contextHandoffId: handoffId },
+      ],
+      providerTurns: base.providerTurns
+        .filter((turn) => turn.runAttemptId === a.activeAttemptId)
+        .map((turn) => ({ ...turn, providerThreadId: otherProviderThreadId })),
+      contextHandoffs: [
+        {
+          id: handoffId,
+          threadId: base.thread.id,
+          createdAt: base.updatedAt,
+          updatedAt: base.updatedAt,
+          createdByProviderInstanceId: null,
+          summaryMessageId: null,
+          summaryText: "",
+          targetRunId: b.id,
+          toProviderThreadId: providerThreadId,
+          fromProviderThreadIds: [otherProviderThreadId],
+          coveredRunOrdinals: { from: 1, to: 1 },
+          strategy: "full_thread_summary" as const,
+          status: "ready" as const,
+        },
+      ],
+    };
+    const targets = deriveRevertTurnCountByUserMessageId({
+      timelineEntries: state.runs.map((run) => {
+        const id = MessageId.make(run.id);
+        return {
+          kind: "message",
+          id,
+          createdAt: now,
+          message: {
+            id,
+            role: "user",
+            runId: run.id,
+            inputIntent: "turn_start",
+            text: run.id,
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        };
+      }),
+      checkpoints: [],
+      availableRevertTurnCounts: deriveAvailableRevertTurnCounts(state),
+      threadStartCheckpointAvailable: true,
+    });
+    expect(targets.get(MessageId.make(b.id))).toBe(1);
+  });
 });
 
 describe("deriveThreadPendingBackgroundTasks", () => {

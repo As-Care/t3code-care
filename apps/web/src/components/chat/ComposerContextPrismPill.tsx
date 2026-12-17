@@ -10,8 +10,10 @@ import { QUOTA_COPY, quotaModelTone } from "@t3tools/client-runtime/state/quotaP
 import { quotaWindowMatchesModel, remainingPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration, sub2ApiSummary } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
-import { memo, useEffect, useRef, useState } from "react";
+import * as Schema from "effect/Schema";
+import { memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
@@ -30,9 +32,30 @@ import {
   protectionMark,
 } from "../usage/QuotaProtectionIndicator";
 import { RefreshIcon } from "../ui/refresh-icon";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 // Keeps the spin visible past IntersectionObserver's async start frame when the RPC settles fast.
 export const MIN_REFRESH_SPIN_MS = 600;
+
+export const COMPOSER_QUOTA_PILL_LAYOUT_STORAGE_KEY = "t3code:composer-quota-pill-layout:v1";
+export const ComposerQuotaPillLayoutSchema = Schema.Literals(["inline", "stacked"]);
+export type ComposerQuotaPillLayout = typeof ComposerQuotaPillLayoutSchema.Type;
+export const DEFAULT_COMPOSER_QUOTA_PILL_LAYOUT: ComposerQuotaPillLayout = "inline";
+
+export function useComposerQuotaPillLayout() {
+  return useLocalStorage(
+    COMPOSER_QUOTA_PILL_LAYOUT_STORAGE_KEY,
+    DEFAULT_COMPOSER_QUOTA_PILL_LAYOUT,
+    ComposerQuotaPillLayoutSchema,
+  );
+}
+
+export function contextBottomBarToneClass(usedPercent: number): string {
+  if (usedPercent >= 85) return "bg-error/50";
+  if (usedPercent >= 70) return "bg-warning/45";
+  if (usedPercent >= 50) return "bg-info/35";
+  return "bg-muted-foreground/30";
+}
 
 export function awaitRefreshWithMinimumSpin<T>(
   request: Promise<T>,
@@ -238,6 +261,157 @@ function quotaToneText(remaining: number): string {
   return "text-success-foreground";
 }
 
+function ResetHourglass({ progress }: { readonly progress: number | null }) {
+  const clipBaseId = useId();
+  const topClipId = `${clipBaseId}-top`;
+  const bottomClipId = `${clipBaseId}-bottom`;
+  const elapsed = progress === null ? 0.5 : Math.min(1, Math.max(0, progress / 100));
+  const topFraction = 1 - elapsed;
+  const topSandHeight = topFraction * 4.2;
+  const bottomSandHeight = elapsed * 4.2;
+
+  return (
+    <svg
+      viewBox="0 0 10 12"
+      aria-hidden="true"
+      data-quota-reset-hourglass="true"
+      className="h-3 w-2.5 shrink-0 text-muted-foreground/80"
+    >
+      <defs>
+        <clipPath id={topClipId}>
+          <polygon points="2.2,1.6 7.8,1.6 5,5.8" />
+        </clipPath>
+        <clipPath id={bottomClipId}>
+          <polygon points="5,6.2 2.2,10.4 7.8,10.4" />
+        </clipPath>
+      </defs>
+      <line
+        x1="1.6"
+        y1="1.1"
+        x2="8.4"
+        y2="1.1"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+        strokeOpacity="0.8"
+      />
+      <line
+        x1="1.6"
+        y1="10.9"
+        x2="8.4"
+        y2="10.9"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+        strokeOpacity="0.8"
+      />
+      <path
+        d="M2.2 1.4 L7.8 1.4 L5.45 5.75 L5.45 6.25 L7.8 10.6 L2.2 10.6 L4.55 6.25 L4.55 5.75 Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+        strokeOpacity="0.6"
+      />
+      {topSandHeight > 0.15 ? (
+        <rect
+          x="1.8"
+          y={5.8 - topSandHeight}
+          width="6.4"
+          height={topSandHeight}
+          fill="currentColor"
+          fillOpacity="0.85"
+          clipPath={`url(#${topClipId})`}
+        />
+      ) : null}
+      {bottomSandHeight > 0.15 ? (
+        <rect
+          x="1.8"
+          y={10.4 - bottomSandHeight}
+          width="6.4"
+          height={bottomSandHeight}
+          fill="currentColor"
+          fillOpacity="0.85"
+          clipPath={`url(#${bottomClipId})`}
+        />
+      ) : null}
+    </svg>
+  );
+}
+
+export function computeResetRemainingPercent(resetProgressPercent: number | null): number | null {
+  if (resetProgressPercent === null || !Number.isFinite(resetProgressPercent)) return null;
+  return Math.min(100, Math.max(0, Math.round(100 - resetProgressPercent)));
+}
+
+const COUNTDOWN_BAR_SEGMENTS = [0, 1, 2, 3, 4] as const;
+
+function QuotaWindowInline(props: {
+  readonly kind: "session" | "weekly";
+  readonly label: ReactNode;
+  readonly remaining: number;
+  readonly toneClass: string;
+  readonly countdown: string | null;
+  readonly resetProgress: number | null;
+}) {
+  const { kind, label, remaining, toneClass, countdown, resetProgress } = props;
+  const remainingTimePercent = computeResetRemainingPercent(resetProgress);
+
+  return (
+    <span data-quota-window-inline={kind} className="inline-flex items-center gap-1.5 leading-none">
+      <span className="max-w-10 shrink-0 truncate text-2xs font-medium text-muted-foreground">
+        {label}
+      </span>
+      <span className="inline-flex flex-col justify-center gap-1 @max-[34rem]/composer-footer:hidden">
+        <span
+          aria-hidden="true"
+          data-quota-remaining-bar={kind}
+          className={cn(
+            "relative h-[3.5px] w-9 overflow-hidden rounded-full bg-muted-foreground/18",
+            toneClass,
+          )}
+        >
+          {remaining > 0 ? (
+            <span
+              className="block h-full rounded-full bg-current"
+              style={{ width: `${Math.max(4, remaining)}%` }}
+            />
+          ) : null}
+        </span>
+        {countdown !== null && remainingTimePercent !== null ? (
+          <span
+            aria-hidden="true"
+            data-quota-reset-bar={kind}
+            data-quota-reset-remaining-percent={remainingTimePercent}
+            className="flex h-[2.5px] w-9 items-center gap-0.5"
+          >
+            {COUNTDOWN_BAR_SEGMENTS.map((segmentIndex) => {
+              const segmentFill = Math.min(
+                100,
+                Math.max(0, ((remainingTimePercent - segmentIndex * 20) / 20) * 100),
+              );
+              return (
+                <span
+                  key={segmentIndex}
+                  className="h-full flex-1 overflow-hidden rounded-full bg-info/18"
+                >
+                  {segmentFill > 0 ? (
+                    <span
+                      className="block h-full rounded-full bg-info/80"
+                      style={{ width: `${segmentFill}%` }}
+                    />
+                  ) : null}
+                </span>
+              );
+            })}
+          </span>
+        ) : null}
+      </span>
+      <span className={cn("text-xs leading-none font-semibold", toneClass)}>{remaining}%</span>
+    </span>
+  );
+}
+
 function quotaToneBar(remaining: number): string {
   if (remaining <= 15) return "bg-error";
   if (remaining <= 30) return "bg-warning";
@@ -405,6 +579,7 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
 
   const accountKey = `${environmentId}:${selectedInstanceId}`;
   const [open, setOpen] = useState(false);
+  const [pillLayout, setPillLayout] = useComposerQuotaPillLayout();
   const [manualGroupKey, setManualGroupKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<{
@@ -544,6 +719,9 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
     relaySummary !== null || primary5hRemaining !== null || primaryWeeklyRemaining !== null;
   const hasDualQuotaRows =
     relaySummary === null && primary5hRemaining !== null && primaryWeeklyRemaining !== null;
+  const useStackedLayout = pillLayout === "stacked";
+  const showContextInPill =
+    hasContextData && (useStackedLayout || !hasQuotaData || maxTokens === null);
   const hasAnyResetInfo =
     relaySummary === null &&
     ((primary5hRemaining !== null &&
@@ -609,38 +787,42 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
         }
       }}
     >
-      <ProtectionTooltip text={hint}>
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              data-composer-context-prism-pill="true"
-              aria-label={gt`Context window and current account quota`}
-              aria-description={hint}
-              className={cn(
-                "inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-border/70 bg-background/80 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-accent/80 data-popup-open:text-foreground",
-                hasDualQuotaRows
-                  ? "min-h-9 rounded-xl px-2.5 py-1 @max-[27rem]/composer-footer:min-h-7 @max-[27rem]/composer-footer:rounded-full @max-[27rem]/composer-footer:px-2 @max-[27rem]/composer-footer:py-0.5 @max-[23rem]/composer-footer:px-1.5"
-                  : "h-7 rounded-full px-2 @max-[23rem]/composer-footer:px-1.5",
-              )}
-            />
-          }
-        >
-          {protectionTone !== "off" && (
-            <ProtectionIcon tone={protectionTone} className="size-3.5" />
-          )}
-          {relaySummary ? (
-            <span
-              className={cn(
-                "font-semibold",
-                relaySummary.remainingUsd !== undefined && relaySummary.remainingUsd <= 0
-                  ? "text-error-foreground"
-                  : "text-foreground",
-              )}
-            >
-              {relaySummary.compact}
-            </span>
-          ) : hasQuotaData ? (
+      <PopoverTrigger
+        openOnHover
+        delay={120}
+        closeDelay={180}
+        render={
+          <button
+            type="button"
+            data-composer-context-prism-pill="true"
+            data-composer-quota-layout={pillLayout}
+            aria-label={gt`Context window and current account quota`}
+            aria-description={hint}
+            className={cn(
+              "inline-flex shrink-0 cursor-pointer items-center border border-border/70 bg-background/80 text-xs whitespace-nowrap text-muted-foreground tabular-nums outline-none transition-colors hover:border-border hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:border-border data-popup-open:bg-accent/80 data-popup-open:text-foreground",
+              useStackedLayout
+                ? hasDualQuotaRows
+                  ? "min-h-9 gap-1.5 rounded-xl px-2.5 py-1 @max-[28rem]/composer-footer:min-h-7 @max-[28rem]/composer-footer:rounded-full @max-[28rem]/composer-footer:px-2 @max-[28rem]/composer-footer:py-0.5 @max-[23rem]/composer-footer:px-1.5"
+                  : "h-7 gap-1.5 rounded-full px-2 @max-[23rem]/composer-footer:px-1.5"
+                : "h-7 gap-2 rounded-full px-2.5 @max-[30rem]/composer-footer:gap-1.5 @max-[30rem]/composer-footer:px-2 @max-[23rem]/composer-footer:px-1.5",
+            )}
+          />
+        }
+      >
+        {protectionTone !== "off" && <ProtectionIcon tone={protectionTone} className="size-3.5" />}
+        {relaySummary ? (
+          <span
+            className={cn(
+              "font-semibold",
+              relaySummary.remainingUsd !== undefined && relaySummary.remainingUsd <= 0
+                ? "text-error-foreground"
+                : "text-foreground",
+            )}
+          >
+            {relaySummary.compact}
+          </span>
+        ) : hasQuotaData ? (
+          useStackedLayout ? (
             <span
               data-composer-quota-stacked={hasDualQuotaRows ? "true" : "false"}
               className={cn(
@@ -648,8 +830,8 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                   ? cn(
                       "inline-grid items-center gap-x-1.5 gap-y-0.5 text-2xs leading-3.5",
                       hasAnyResetInfo
-                        ? "grid-cols-[max-content_max-content_max-content_max-content] @max-[32rem]/composer-footer:grid-cols-[max-content_max-content_max-content] @max-[27rem]/composer-footer:grid-cols-[max-content_max-content] @max-[27rem]/composer-footer:gap-x-1 @max-[27rem]/composer-footer:gap-y-0 @max-[27rem]/composer-footer:leading-3"
-                        : "grid-cols-[max-content_max-content] gap-x-1 gap-y-0 leading-3",
+                        ? "grid-cols-[max-content_max-content_max-content_max-content] @max-[34rem]/composer-footer:grid-cols-[max-content_max-content_max-content] @max-[28rem]/composer-footer:grid-cols-[max-content_max-content] @max-[28rem]/composer-footer:gap-x-1 @max-[28rem]/composer-footer:gap-y-0 @max-[28rem]/composer-footer:leading-3"
+                        : "grid-cols-[max-content_max-content_max-content] @max-[34rem]/composer-footer:grid-cols-[max-content_max-content] @max-[28rem]/composer-footer:gap-x-1 @max-[28rem]/composer-footer:gap-y-0 @max-[28rem]/composer-footer:leading-3",
                     )
                   : "inline-flex items-center gap-1.5 text-end",
               )}
@@ -660,6 +842,21 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                     {customSessionLabel ?? "5h"}
                   </span>
                   <span
+                    aria-hidden="true"
+                    data-quota-remaining-bar="session"
+                    className={cn(
+                      "relative h-1 w-9 overflow-hidden rounded-full bg-muted-foreground/20 @max-[34rem]/composer-footer:hidden",
+                      sessionMark?.textClass ?? quotaToneText(primary5hRemaining),
+                    )}
+                  >
+                    {primary5hRemaining > 0 ? (
+                      <span
+                        className="block h-full rounded-full bg-current"
+                        style={{ width: `${Math.max(4, primary5hRemaining)}%` }}
+                      />
+                    ) : null}
+                  </span>
+                  <span
                     className={cn(
                       "text-end font-semibold",
                       sessionMark?.textClass ?? quotaToneText(primary5hRemaining),
@@ -667,34 +864,18 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                   >
                     {primary5hRemaining}%
                   </span>
-                  {hasAnyResetInfo ? (
-                    <>
-                      {hasDualQuotaRows || sessionResetProgress !== null ? (
-                        <span
-                          aria-hidden="true"
-                          data-quota-reset-bar="session"
-                          className={cn(
-                            "relative h-1 w-9 overflow-hidden rounded-full @max-[32rem]/composer-footer:hidden",
-                            sessionResetProgress !== null && "bg-muted-foreground/20",
-                          )}
-                        >
-                          {sessionResetProgress !== null ? (
-                            <span
-                              className="block h-full rounded-full bg-info/75"
-                              style={{ width: `${Math.max(4, sessionResetProgress)}%` }}
-                            />
-                          ) : null}
-                        </span>
+                  {hasAnyResetInfo && (hasDualQuotaRows || sessionCompactCountdown !== null) ? (
+                    <span
+                      data-quota-reset-countdown="session"
+                      className="inline-flex items-center justify-start gap-1 text-start text-3xs text-muted-foreground/85 @max-[28rem]/composer-footer:hidden"
+                    >
+                      {sessionCompactCountdown !== null ? (
+                        <>
+                          <ResetHourglass progress={sessionResetProgress} />
+                          <span>{sessionCompactCountdown}</span>
+                        </>
                       ) : null}
-                      {hasDualQuotaRows || sessionCompactCountdown !== null ? (
-                        <span
-                          data-quota-reset-countdown="session"
-                          className="text-end text-3xs text-muted-foreground/85 @max-[27rem]/composer-footer:hidden"
-                        >
-                          {sessionCompactCountdown ?? ""}
-                        </span>
-                      ) : null}
-                    </>
+                    </span>
                   ) : null}
                 </>
               ) : null}
@@ -704,6 +885,21 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                     <T>7d</T>
                   </span>
                   <span
+                    aria-hidden="true"
+                    data-quota-remaining-bar="weekly"
+                    className={cn(
+                      "relative h-1 w-9 overflow-hidden rounded-full bg-muted-foreground/20 @max-[34rem]/composer-footer:hidden",
+                      weeklyMark?.textClass ?? quotaToneText(primaryWeeklyRemaining),
+                    )}
+                  >
+                    {primaryWeeklyRemaining > 0 ? (
+                      <span
+                        className="block h-full rounded-full bg-current"
+                        style={{ width: `${Math.max(4, primaryWeeklyRemaining)}%` }}
+                      />
+                    ) : null}
+                  </span>
+                  <span
                     className={cn(
                       "text-end font-semibold",
                       weeklyMark?.textClass ?? quotaToneText(primaryWeeklyRemaining),
@@ -711,98 +907,127 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                   >
                     {primaryWeeklyRemaining}%
                   </span>
-                  {hasAnyResetInfo ? (
-                    <>
-                      {hasDualQuotaRows || weeklyResetProgress !== null ? (
-                        <span
-                          aria-hidden="true"
-                          data-quota-reset-bar="weekly"
-                          className={cn(
-                            "relative h-1 w-9 overflow-hidden rounded-full @max-[32rem]/composer-footer:hidden",
-                            weeklyResetProgress !== null && "bg-muted-foreground/20",
-                          )}
-                        >
-                          {weeklyResetProgress !== null ? (
-                            <span
-                              className="block h-full rounded-full bg-primary/65"
-                              style={{ width: `${Math.max(4, weeklyResetProgress)}%` }}
-                            />
-                          ) : null}
-                        </span>
+                  {hasAnyResetInfo && (hasDualQuotaRows || weeklyCompactCountdown !== null) ? (
+                    <span
+                      data-quota-reset-countdown="weekly"
+                      className="inline-flex items-center justify-start gap-1 text-start text-3xs text-muted-foreground/85 @max-[28rem]/composer-footer:hidden"
+                    >
+                      {weeklyCompactCountdown !== null ? (
+                        <>
+                          <ResetHourglass progress={weeklyResetProgress} />
+                          <span>{weeklyCompactCountdown}</span>
+                        </>
                       ) : null}
-                      {hasDualQuotaRows || weeklyCompactCountdown !== null ? (
-                        <span
-                          data-quota-reset-countdown="weekly"
-                          className="text-end text-3xs text-muted-foreground/85 @max-[27rem]/composer-footer:hidden"
-                        >
-                          {weeklyCompactCountdown ?? ""}
-                        </span>
-                      ) : null}
-                    </>
+                    </span>
                   ) : null}
                 </>
               ) : null}
             </span>
-          ) : null}
-          {hasContextData && hasQuotaData ? (
+          ) : (
+            <span
+              data-composer-quota-inline="true"
+              className="inline-flex items-center gap-2 @max-[30rem]/composer-footer:gap-1.5"
+            >
+              {primary5hRemaining !== null ? (
+                <QuotaWindowInline
+                  kind="session"
+                  label={customSessionLabel ?? "5h"}
+                  remaining={primary5hRemaining}
+                  toneClass={sessionMark?.textClass ?? quotaToneText(primary5hRemaining)}
+                  countdown={sessionCompactCountdown}
+                  resetProgress={sessionResetProgress}
+                />
+              ) : null}
+              {hasDualQuotaRows ? (
+                <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border/65" />
+              ) : null}
+              {primaryWeeklyRemaining !== null ? (
+                <QuotaWindowInline
+                  kind="weekly"
+                  label={<T>7d</T>}
+                  remaining={primaryWeeklyRemaining}
+                  toneClass={weeklyMark?.textClass ?? quotaToneText(primaryWeeklyRemaining)}
+                  countdown={weeklyCompactCountdown}
+                  resetProgress={weeklyResetProgress}
+                />
+              ) : null}
+            </span>
+          )
+        ) : null}
+        {showContextInPill && hasQuotaData ? (
+          useStackedLayout ? (
             hasDualQuotaRows ? (
               <span
                 aria-hidden="true"
-                className="h-5 w-px shrink-0 bg-border/70 @max-[27rem]/composer-footer:hidden"
+                className="h-5 w-px shrink-0 bg-border/70 @max-[28rem]/composer-footer:hidden"
               />
             ) : (
               <span
                 aria-hidden="true"
-                className="text-muted-foreground/45 @max-[27rem]/composer-footer:hidden"
+                className="text-muted-foreground/45 @max-[28rem]/composer-footer:hidden"
               >
                 ·
               </span>
             )
-          ) : null}
-          {cacheHitRate !== null ? (
-            <span className="inline-flex items-center gap-1 @max-[44rem]/composer-footer:hidden">
-              {!hasContextData && hasQuotaData ? (
-                <span aria-hidden="true" className="me-0.5 text-muted-foreground/45">
-                  ·
-                </span>
-              ) : null}
-              <span>
-                <T>Cache</T>
+          ) : (
+            <span
+              aria-hidden="true"
+              className="h-3.5 w-px shrink-0 bg-border/65 @max-[26rem]/composer-footer:hidden"
+            />
+          )
+        ) : null}
+        {cacheHitRate !== null ? (
+          <span
+            className={cn(
+              "inline-flex items-center gap-1",
+              useStackedLayout
+                ? "@max-[44rem]/composer-footer:hidden"
+                : "@max-[50rem]/composer-footer:hidden",
+            )}
+          >
+            {!showContextInPill && hasQuotaData ? (
+              <span aria-hidden="true" className="me-0.5 text-muted-foreground/45">
+                ·
               </span>
-              <span className="font-medium text-foreground/90">{cacheHitRate.toFixed(1)}%</span>
-              {hasContextData ? (
-                <span aria-hidden="true" className="ms-0.5 text-muted-foreground/45">
-                  ·
-                </span>
-              ) : null}
+            ) : null}
+            <span>
+              <T>Cache</T>
             </span>
-          ) : null}
-          {hasContextData ? (
+            <span className="font-medium text-foreground/90">{cacheHitRate.toFixed(1)}%</span>
+            {showContextInPill ? (
+              <span aria-hidden="true" className="ms-0.5 text-muted-foreground/45">
+                ·
+              </span>
+            ) : null}
+          </span>
+        ) : null}
+        {showContextInPill ? (
+          <span
+            className={cn(
+              "inline-flex items-center font-medium text-foreground/90",
+              useStackedLayout && hasDualQuotaRows
+                ? "flex-col justify-center gap-0.5 leading-none @max-[28rem]/composer-footer:flex-row @max-[28rem]/composer-footer:gap-1"
+                : "gap-1",
+              hasQuotaData && protectionTone !== "off" && "@max-[18rem]/composer-footer:hidden",
+            )}
+          >
+            <ContextRing percent={usedPct} />
             <span
               className={cn(
-                "inline-flex items-center font-medium text-foreground/90",
-                hasDualQuotaRows
-                  ? "flex-col justify-center gap-0.5 leading-none @max-[27rem]/composer-footer:flex-row @max-[27rem]/composer-footer:gap-1"
-                  : "gap-1",
-                hasQuotaData && protectionTone !== "off" && "@max-[18rem]/composer-footer:hidden",
+                "@max-[22rem]/composer-footer:hidden",
+                useStackedLayout &&
+                  hasDualQuotaRows &&
+                  "text-3xs leading-none @max-[28rem]/composer-footer:text-xs",
               )}
             >
-              <ContextRing percent={usedPct} />
-              <span
-                className={cn(
-                  "@max-[22rem]/composer-footer:hidden",
-                  hasDualQuotaRows && "text-3xs leading-none @max-[27rem]/composer-footer:text-xs",
-                )}
-              >
-                {maxTokens !== null
-                  ? `${usedPct}%`
-                  : formatContextWindowTokens(usedTokens, formattingLocale)}
-              </span>
+              {maxTokens !== null
+                ? `${usedPct}%`
+                : formatContextWindowTokens(usedTokens, formattingLocale)}
             </span>
-          ) : null}
-        </PopoverTrigger>
-      </ProtectionTooltip>
-      <PopoverPopup side="top" align="end" sideOffset={10} padding="none">
+          </span>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverPopup side="top" align="end" sideOffset={8} padding="none" initialFocus={false}>
         <div
           data-composer-context-prism-card="true"
           className="flex w-[412px] max-w-[calc(100vw-2rem)] gap-3.5 p-3.5 text-xs max-[410px]:flex-col"
@@ -1075,9 +1300,101 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
                 </span>
               </div>
             ) : null}
+
+            <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-2xs">
+              <span className="text-muted-foreground">
+                <T>Footer bar style</T>
+              </span>
+              <div
+                role="group"
+                aria-label={gt`Footer bar style`}
+                className="inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-background/70 p-0.5 text-3xs"
+              >
+                <button
+                  type="button"
+                  aria-pressed={pillLayout === "inline"}
+                  onClick={() => setPillLayout("inline")}
+                  className={cn(
+                    "cursor-pointer rounded px-2 py-0.5 font-medium transition-colors",
+                    pillLayout === "inline"
+                      ? "bg-info/15 text-info-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <T>Single row</T>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={pillLayout === "stacked"}
+                  onClick={() => setPillLayout("stacked")}
+                  className={cn(
+                    "cursor-pointer rounded px-2 py-0.5 font-medium transition-colors",
+                    pillLayout === "stacked"
+                      ? "bg-info/15 text-info-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <T>Two rows</T>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </PopoverPopup>
     </Popover>
+  );
+});
+
+export const ComposerContextBottomBar = memo(function ComposerContextBottomBar(props: {
+  readonly contextWindow: ContextWindowSnapshot | null;
+}) {
+  const { contextWindow } = props;
+  const gt = useGT();
+  const [pillLayout] = useComposerQuotaPillLayout();
+
+  if (pillLayout !== "inline" || contextWindow === null) return null;
+  const usedTokens = Math.max(0, contextWindow.usedTokens);
+  const maxTokens =
+    contextWindow.maxTokens != null && contextWindow.maxTokens > 0 ? contextWindow.maxTokens : null;
+  if (usedTokens <= 0 || maxTokens === null) return null;
+
+  const usedPct = Math.min(100, Math.max(0, Math.round((usedTokens / maxTokens) * 100)));
+  const fillPct = usedPct > 0 ? Math.max(1.5, usedPct) : 0;
+  const label = gt`Current context: ${{ used: usedPct }}%`;
+
+  return (
+    <div className="pointer-events-none absolute inset-x-px bottom-px z-20 flex h-4 items-end overflow-hidden rounded-b-2xl">
+      <Tooltip trackCursorAxis="x" disableHoverablePopup>
+        <TooltipTrigger
+          delay={50}
+          closeDelay={0}
+          render={
+            <div
+              role="progressbar"
+              aria-label={label}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={usedPct}
+              data-composer-context-bottom-bar="true"
+              className="pointer-events-auto flex h-2 w-full items-end"
+            />
+          }
+        >
+          <div className="h-[3px] w-full bg-muted-foreground/10">
+            <div
+              className={cn(
+                "h-full transition-[width,background-color] duration-300",
+                usedPct < 100 && "rounded-r-full",
+                contextBottomBarToneClass(usedPct),
+              )}
+              style={{ width: `${fillPct}%` }}
+            />
+          </div>
+        </TooltipTrigger>
+        <TooltipPopup side="top" align="center" sideOffset={6} instantPosition>
+          {label}
+        </TooltipPopup>
+      </Tooltip>
+    </div>
   );
 });

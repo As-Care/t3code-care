@@ -809,6 +809,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("claude context compaction idle cache tokens usage summary resume")],
   },
   {
+    id: "auto-warmup-five-hour-quota",
+    title: msg("Auto-warmup 5-hour quota windows"),
+    to: "/settings/providers",
+    scope: "environment-defaults",
+    searchTerms: [msg("5h five hour quota warmup countdown reset trigger idle accounts")],
+  },
+  {
     id: "auto-settle-merged-threads",
     title: msg("Auto-settle merged threads"),
     to: "/settings/threads",

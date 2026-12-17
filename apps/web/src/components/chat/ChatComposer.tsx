@@ -343,7 +343,7 @@ import {
   useProviderRuntimeModeLimits,
 } from "../../state/runtimeModeLimits";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import { ComposerContextPrismPill } from "./ComposerContextPrismPill";
+import { ComposerContextBottomBar, ComposerContextPrismPill } from "./ComposerContextPrismPill";
 import { ComposerExecutionModeMenu } from "./ComposerExecutionModeMenu";
 import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
@@ -5051,6 +5051,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
             ) : null}
           </div>
+          {!showProviderUnavailable && !isComposerCollapsedMobile ? (
+            <ComposerContextBottomBar contextWindow={props.contextWindow ?? null} />
+          ) : null}
         </div>
       </div>
     </form>

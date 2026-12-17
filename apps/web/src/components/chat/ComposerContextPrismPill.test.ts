@@ -4,6 +4,8 @@ import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
   awaitRefreshWithMinimumSpin,
   computeResetProgressPercent,
+  computeResetRemainingPercent,
+  contextBottomBarToneClass,
   formatCompactResetCountdown,
   MIN_REFRESH_SPIN_MS,
 } from "./ComposerContextPrismPill";
@@ -153,5 +155,27 @@ describe("computeResetProgressPercent", () => {
     expect(
       computeResetProgressPercent(makeWindow({ resetsAt: "2026-12-16T09:59:00.000Z" }), now),
     ).toBe(100);
+  });
+
+  it("converts elapsed reset progress into remaining countdown percentage", () => {
+    expect(computeResetRemainingPercent(null)).toBeNull();
+    expect(computeResetRemainingPercent(0)).toBe(100);
+    expect(computeResetRemainingPercent(73)).toBe(27);
+    expect(computeResetRemainingPercent(100)).toBe(0);
+    expect(computeResetRemainingPercent(120)).toBe(0);
+    expect(computeResetRemainingPercent(-10)).toBe(100);
+  });
+});
+
+describe("contextBottomBarToneClass", () => {
+  it("stays neutral below 50% and shifts across soft translucent warning tiers from 50% up", () => {
+    expect(contextBottomBarToneClass(0)).toBe("bg-muted-foreground/30");
+    expect(contextBottomBarToneClass(49)).toBe("bg-muted-foreground/30");
+    expect(contextBottomBarToneClass(50)).toBe("bg-info/35");
+    expect(contextBottomBarToneClass(69)).toBe("bg-info/35");
+    expect(contextBottomBarToneClass(70)).toBe("bg-warning/45");
+    expect(contextBottomBarToneClass(84)).toBe("bg-warning/45");
+    expect(contextBottomBarToneClass(85)).toBe("bg-error/50");
+    expect(contextBottomBarToneClass(100)).toBe("bg-error/50");
   });
 });

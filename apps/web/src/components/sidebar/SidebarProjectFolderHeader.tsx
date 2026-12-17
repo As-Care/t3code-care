@@ -45,6 +45,8 @@ export function sidebarFolderRowId(projectKey: string) {
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  isFirst?: boolean;
+  navigationParent?: string;
   projectActions: ReturnType<typeof useProjectPin>;
   moving: boolean;
   onDragPress:
@@ -90,7 +92,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-2 list-none first:mt-0"
+      className={cn(
+        "group/project-folder relative list-none",
+        props.isFirst ? "mt-0.5" : "mt-2 first:mt-0",
+      )}
     >
       {props.moving ? (
         <span
@@ -101,6 +106,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       <button
         type="button"
         data-sidebar-row={rowId}
+        data-sidebar-parent={props.navigationParent}
         onPointerDown={(event) => props.onDragPress?.(event, group)}
         data-project-moving={props.moving || undefined}
         data-project-folder={group.projectKey}

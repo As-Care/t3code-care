@@ -1,19 +1,31 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { QUOTA_COPY, quotaTone } from "@t3tools/client-runtime/state/quotaProtection";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { QUOTA_COPY, quotaTone } from "@t3tools/client-runtime/state/quotaProtection";
+import { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
+import { threadSupportsProviderHandoff } from "@t3tools/client-runtime/state/thread-workflows";
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   EnvironmentId,
+  type ModelSelection,
+  type ProviderDriverKind,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
+  type UnifiedSettings,
 } from "@t3tools/contracts";
+import { resolveSelectableModel } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { remainingPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
+  CalendarClockIcon,
+  CalendarPlusIcon,
   ChevronDownIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
   ClockIcon,
   EyeIcon,
   EyeOffIcon,
@@ -25,25 +37,44 @@ import {
   SettingsIcon,
   XIcon,
 } from "lucide-react";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { memo, use, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
-import { useComposerDraftStore } from "../../composerDraftStore";
+import {
+  composerTargetKey,
+  type ComposerThreadDraftState,
+  type ComposerThreadTarget,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { draftModelSelectionApplies, threadHasStarted } from "../../lib/chatThreadActions";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
-import { providerInstanceEntriesFor } from "../../providerInstances";
-import { useProject, useQuietThreadShell } from "../../state/entities";
+import { getAppModelOptionsForInstance } from "../../modelSelection";
+import {
+  isProviderInstancePickerReady,
+  type ProviderInstanceEntry,
+  providerInstanceEntriesFor,
+} from "../../providerInstances";
+import { useProject, useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { deriveLockedProvider, resolveComposerProviderSelection } from "../ChatView.logic";
+import {
+  deriveLockedProvider,
+  getStartedThreadModelChangeBlockReason,
+  resolveComposerProviderSelection,
+} from "../ChatView.logic";
+import { cancelHeldComposerSend } from "../chat/preparingComposerImages";
 import { ProviderInstanceIcon, resolveProviderIconDriverKind } from "../chat/ProviderInstanceIcon";
+import { useApplyThreadModelPick } from "../chat/useApplyThreadModelPick";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -51,6 +82,7 @@ import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } fro
 import { RefreshIcon } from "../ui/refresh-icon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
+import { toastManager } from "../ui/toast";
 
 import { openQuotaProtection } from "../usage/QuotaProtectionDialog";
 import {
@@ -128,8 +160,226 @@ interface QuotaSummaryBucket {
   readonly windows: ReadonlyArray<QuotaSummaryWindow>;
 }
 
-type DriverFilter = "all" | "antigravity" | "codex" | "claudeAgent" | "sub2api";
-type ViewMode = "cards" | "list";
+const DriverFilterSchema = Schema.Literals([
+  "all",
+  "antigravity",
+  "codex",
+  "claudeAgent",
+  "sub2api",
+]);
+type DriverFilter = typeof DriverFilterSchema.Type;
+
+const ViewModeSchema = Schema.Literals(["cards", "list"]);
+type ViewMode = typeof ViewModeSchema.Type;
+
+export const ACCOUNTS_QUOTA_PREFERENCES_STORAGE_KEY = "t3code:accounts-quota-overview:v1";
+
+export const AccountsQuotaPreferencesSchema = Schema.Struct({
+  driverFilter: DriverFilterSchema,
+  sortByRemaining: Schema.Boolean,
+  showEmail: Schema.Boolean,
+  viewMode: ViewModeSchema,
+  expandedByKey: Schema.Record(Schema.String, Schema.Boolean),
+  subscriptionExpiresAtByKey: Schema.Record(Schema.String, Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+});
+export type AccountsQuotaPreferences = typeof AccountsQuotaPreferencesSchema.Type;
+
+export const DEFAULT_ACCOUNTS_QUOTA_PREFERENCES: AccountsQuotaPreferences = {
+  driverFilter: "all",
+  sortByRemaining: false,
+  showEmail: false,
+  viewMode: "cards",
+  expandedByKey: {},
+  subscriptionExpiresAtByKey: {},
+};
+
+const DAY_MS = 24 * 60 * 60_000;
+const EXPIRING_SOON_MS = 7 * DAY_MS;
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function parseSubscriptionExpiryMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const dateOnly = DATE_ONLY_PATTERN.exec(trimmed);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]);
+    const day = Number(dateOnly[3]);
+    const parsed = new Date(year, month - 1, day, 23, 59, 59, 999);
+    if (
+      parsed.getFullYear() !== year ||
+      parsed.getMonth() !== month - 1 ||
+      parsed.getDate() !== day
+    ) {
+      return null;
+    }
+    return parsed.getTime();
+  }
+  const timestamp = Date.parse(trimmed);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+export function formatSubscriptionDateYmd(value: string | null | undefined): string {
+  if (!value) return "";
+  const trimmed = value.trim();
+  if (DATE_ONLY_PATTERN.test(trimmed)) return trimmed;
+  const timestamp = Date.parse(trimmed);
+  if (!Number.isFinite(timestamp)) return "";
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+export function formatSubscriptionShortDate(value: string, now: number): string {
+  const ymd = formatSubscriptionDateYmd(value);
+  if (!ymd) return "";
+  const currentYear = new Date(now).getFullYear();
+  return ymd.startsWith(`${currentYear}-`) ? ymd.slice(5) : ymd;
+}
+
+export function addMonthsToDateYmd(baseMs: number, months: number): string {
+  const base = new Date(baseMs);
+  const year = base.getFullYear();
+  const monthIndex = base.getMonth() + months;
+  const targetYear = year + Math.floor(monthIndex / 12);
+  const targetMonth = ((monthIndex % 12) + 12) % 12;
+  const maxDay = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const targetDay = Math.min(base.getDate(), maxDay);
+  return `${targetYear}-${pad2(targetMonth + 1)}-${pad2(targetDay)}`;
+}
+
+export interface ResolvedAccountSubscription {
+  readonly expiresAt: string;
+  readonly expiresAtMs: number;
+  readonly activeStart: string | null;
+  readonly activeStartMs: number | null;
+  readonly source: "auto" | "manual";
+  readonly autoExpiresAt: string | null;
+  readonly remainingMs: number;
+  readonly remainingDays: number;
+  readonly status: "healthy" | "expiring" | "expired";
+  readonly remainingFraction: number | null;
+}
+
+export function resolveAccountSubscription(input: {
+  readonly provider: Pick<ServerProvider, "auth" | "usageLimits">;
+  readonly manualExpiresAt: string | null | undefined;
+  readonly now: number;
+}): ResolvedAccountSubscription | null {
+  const { provider, manualExpiresAt, now } = input;
+  const autoExpiresAt =
+    provider.auth.subscriptionExpiresAt ?? provider.usageLimits?.sub2api?.expiresAt ?? null;
+  const autoActiveStart = provider.auth.subscriptionActiveStart ?? null;
+  const manualTrimmed = manualExpiresAt?.trim() || null;
+  const manualMs = parseSubscriptionExpiryMs(manualTrimmed);
+  const useManual = manualTrimmed !== null && manualMs !== null;
+  const expiresAt = useManual ? manualTrimmed : autoExpiresAt;
+  const expiresAtMs = useManual ? manualMs : parseSubscriptionExpiryMs(autoExpiresAt);
+  if (!expiresAt || expiresAtMs === null) return null;
+
+  const source = useManual ? "manual" : "auto";
+  const activeStart = source === "auto" ? autoActiveStart : null;
+  const parsedStartMs = activeStart ? Date.parse(activeStart) : Number.NaN;
+  const activeStartMs =
+    Number.isFinite(parsedStartMs) && parsedStartMs < expiresAtMs ? parsedStartMs : null;
+  const remainingMs = expiresAtMs - now;
+  const remainingDays = remainingMs <= 0 ? 0 : Math.ceil(remainingMs / DAY_MS);
+  const status =
+    remainingMs <= 0 ? "expired" : remainingMs <= EXPIRING_SOON_MS ? "expiring" : "healthy";
+  const remainingFraction =
+    activeStartMs !== null
+      ? Math.min(1, Math.max(0, remainingMs / (expiresAtMs - activeStartMs)))
+      : null;
+
+  return {
+    expiresAt,
+    expiresAtMs,
+    activeStart,
+    activeStartMs,
+    source,
+    autoExpiresAt,
+    remainingMs,
+    remainingDays,
+    status,
+    remainingFraction,
+  };
+}
+
+export function setAccountManualSubscriptionExpiry(
+  preferences: AccountsQuotaPreferences,
+  key: string,
+  expiresAt: string | null,
+): AccountsQuotaPreferences {
+  const trimmed = expiresAt?.trim() || null;
+  if (trimmed !== null && parseSubscriptionExpiryMs(trimmed) === null) {
+    return preferences;
+  }
+  const nextMap = { ...preferences.subscriptionExpiresAtByKey };
+  if (trimmed === null) {
+    delete nextMap[key];
+  } else {
+    nextMap[key] = trimmed;
+  }
+  return {
+    ...preferences,
+    subscriptionExpiresAtByKey: nextMap,
+  };
+}
+
+export function isAccountCardExpanded(
+  preferences: Pick<AccountsQuotaPreferences, "expandedByKey">,
+  key: string,
+): boolean {
+  return preferences.expandedByKey[key] ?? true;
+}
+
+export function toggleAccountCardExpanded(
+  preferences: AccountsQuotaPreferences,
+  key: string,
+): AccountsQuotaPreferences {
+  return {
+    ...preferences,
+    expandedByKey: {
+      ...preferences.expandedByKey,
+      [key]: !isAccountCardExpanded(preferences, key),
+    },
+  };
+}
+
+export function setAllAccountCardsExpanded(
+  preferences: AccountsQuotaPreferences,
+  keys: ReadonlyArray<string>,
+  expanded: boolean,
+): AccountsQuotaPreferences {
+  if (keys.length === 0) return preferences;
+  const nextExpandedByKey = { ...preferences.expandedByKey };
+  for (const key of keys) {
+    nextExpandedByKey[key] = expanded;
+  }
+  return {
+    ...preferences,
+    expandedByKey: nextExpandedByKey,
+  };
+}
+
+export function resolveEffectiveDriverFilter(
+  stored: DriverFilter,
+  counts: {
+    readonly antigravity: number;
+    readonly codex: number;
+    readonly claudeAgent: number;
+    readonly sub2api: number;
+  },
+): DriverFilter {
+  if (stored === "all") return "all";
+  return counts[stored] > 0 ? stored : "all";
+}
 
 function maskEmail(email: string): string {
   const [local = "", domain = ""] = email.split("@");
@@ -353,18 +603,106 @@ function formatCheckedAgo(
   return gt`${{ duration: formatDuration(elapsed, m) }} ago`;
 }
 
+export function resolveAccountSwitchModelSelection(input: {
+  readonly targetEntry: ProviderInstanceEntry;
+  readonly settings: UnifiedSettings;
+  readonly currentSelection: ModelSelection | null;
+  readonly currentDriver: ProviderDriverKind | null;
+  readonly draftSelectionForTarget?: ModelSelection | undefined;
+  readonly stickySelectionForTarget?: ModelSelection | undefined;
+  readonly stickyOptionsByModel?: Readonly<Record<string, ModelSelection["options"]>> | undefined;
+}): ModelSelection | null {
+  const {
+    targetEntry,
+    settings,
+    currentSelection,
+    currentDriver,
+    draftSelectionForTarget,
+    stickySelectionForTarget,
+    stickyOptionsByModel,
+  } = input;
+  const options = getAppModelOptionsForInstance(settings, targetEntry).filter(
+    (option) =>
+      !option.isUnavailable &&
+      !(targetEntry.driverKind === "antigravity" && option.slug === ANTIGRAVITY_DEFAULT_MODEL),
+  );
+  if (options.length === 0) return null;
+
+  const sameDriver = currentDriver !== null && currentDriver === targetEntry.driverKind;
+  const candidateModels = [
+    draftSelectionForTarget?.model,
+    sameDriver ? currentSelection?.model : undefined,
+    stickySelectionForTarget?.model,
+  ];
+  let resolvedModel: string | null = null;
+  for (const candidate of candidateModels) {
+    if (!candidate) continue;
+    const match = resolveSelectableModel(targetEntry.driverKind, candidate, options);
+    if (match) {
+      resolvedModel = match;
+      break;
+    }
+  }
+  resolvedModel ??= options.find((option) => option.isDefault)?.slug ?? options[0]?.slug ?? null;
+  if (!resolvedModel) return null;
+
+  const rememberedOptions = stickyOptionsByModel?.[resolvedModel];
+  const pickOptions =
+    rememberedOptions !== undefined && rememberedOptions.length > 0
+      ? rememberedOptions
+      : draftSelectionForTarget?.model === resolvedModel &&
+          draftSelectionForTarget.options !== undefined &&
+          draftSelectionForTarget.options.length > 0
+        ? draftSelectionForTarget.options
+        : sameDriver &&
+            currentSelection?.model === resolvedModel &&
+            currentSelection.options !== undefined &&
+            currentSelection.options.length > 0
+          ? currentSelection.options
+          : stickySelectionForTarget?.model === resolvedModel &&
+              stickySelectionForTarget.options !== undefined &&
+              stickySelectionForTarget.options.length > 0
+            ? stickySelectionForTarget.options
+            : undefined;
+
+  return pickOptions !== undefined && pickOptions.length > 0
+    ? { instanceId: targetEntry.instanceId, model: resolvedModel, options: [...pickOptions] }
+    : { instanceId: targetEntry.instanceId, model: resolvedModel };
+}
+
+interface ActiveRouteChatContext {
+  readonly environmentId: EnvironmentId;
+  readonly composerDraftTarget: ComposerThreadTarget;
+  readonly isLocalDraftThread: boolean;
+  readonly isReadOnly: boolean;
+  readonly entries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly settings: UnifiedSettings;
+  readonly composerDraft: ComposerThreadDraftState | null;
+  readonly currentSelection: ModelSelection | null;
+  readonly currentDriver: ProviderDriverKind | null;
+  readonly hasStartedSession: boolean;
+  readonly activeRuntimeProviderInstanceId: ProviderInstanceId | null;
+  readonly serverThreadModelSelection: ModelSelection | null;
+  readonly lockedProvider: ProviderDriverKind | null;
+  readonly supportsProviderSwitchingViaHandoff: boolean;
+}
+
 const FALLBACK_ENVIRONMENT_ID = EnvironmentId.make("local");
 
-function useActiveRouteAccountTarget(
+function useActiveRouteChatContext(
   presentations: ReadonlyMap<
     EnvironmentId,
     { readonly serverConfig: { readonly providers: ReadonlyArray<ServerProvider> } | null }
   >,
-): AccountsQuotaDialogTarget | null {
+): {
+  readonly target: AccountsQuotaDialogTarget | null;
+  readonly activeChat: ActiveRouteChatContext | null;
+} {
   const routeTarget = useThreadRouteTarget();
-  const serverThread = useQuietThreadShell(
-    routeTarget?.kind === "server" ? routeTarget.threadRef : null,
-  );
+  const serverThreadRef = routeTarget?.kind === "server" ? routeTarget.threadRef : null;
+  const serverThread = useQuietThreadShell(serverThreadRef);
+  const serverProjection = useQuietThreadProjection(serverThreadRef)?.projection ?? null;
   const draftThread = useComposerDraftStore((store) =>
     routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
   );
@@ -395,14 +733,19 @@ function useActiveRouteAccountTarget(
     activeEnvironmentId ?? primaryEnvironmentId ?? FALLBACK_ENVIRONMENT_ID,
   );
 
-  if (activeEnvironmentId === null) return null;
+  if (activeEnvironmentId === null) {
+    return { target: null, activeChat: null };
+  }
 
   const providers = presentations.get(activeEnvironmentId)?.serverConfig?.providers ?? [];
   const entries = providerInstanceEntriesFor(providers, settings, activeProjectId);
   const started = routeTarget?.kind === "server" && threadHasStarted(serverThread);
   const composerApplies = draftModelSelectionApplies(composerDraft, started);
   const composerProvider = composerApplies ? (composerDraft?.activeProvider ?? null) : null;
-  const runtimeProvider = serverThread?.runtime?.providerInstanceId ?? null;
+  const serverRuntime =
+    serverProjection === null ? null : deriveThreadStructureRuntime(serverProjection);
+  const runtimeProvider =
+    serverRuntime?.providerInstanceId ?? serverThread?.runtime?.providerInstanceId ?? null;
   const threadModelProvider = serverThread?.modelSelection.instanceId ?? null;
   const projectDefaultInstanceId = activeProject
     ? (resolveProjectSettings(settings, activeProject.id, activeProject).settings
@@ -430,14 +773,65 @@ function useActiveRouteAccountTarget(
     lockedInstanceId: runtimeProvider ?? threadModelProvider,
   });
 
-  return {
+  const activeInstanceId =
+    selectedProviderEntry?.instanceId ??
+    runtimeProvider ??
+    threadModelProvider ??
+    composerProvider ??
+    null;
+
+  const currentSelection =
+    (activeInstanceId !== null && composerApplies
+      ? composerDraft?.modelSelectionByProvider[activeInstanceId]
+      : undefined) ??
+    serverThread?.modelSelection ??
+    null;
+  const currentDriver =
+    (activeInstanceId !== null
+      ? providers.find((provider) => provider.instanceId === activeInstanceId)?.driver
+      : undefined) ??
+    selectedProviderEntry?.driverKind ??
+    null;
+
+  const target: AccountsQuotaDialogTarget = {
     environmentId: activeEnvironmentId,
-    providerInstanceId:
-      selectedProviderEntry?.instanceId ??
-      runtimeProvider ??
-      threadModelProvider ??
-      composerProvider ??
-      null,
+    providerInstanceId: activeInstanceId,
+  };
+
+  const hasLoadedTarget =
+    (routeTarget?.kind === "server" && serverThread !== null && serverThread !== undefined) ||
+    (routeTarget?.kind === "draft" && draftThread !== null);
+
+  if (!hasLoadedTarget || composerDraftTarget === null) {
+    return { target, activeChat: null };
+  }
+
+  const sideThreadKind = serverThread ? sideThreadKindOf(serverThread.source) : null;
+  const isReadOnly = sideThreadKind !== null && sideThreadComposer(sideThreadKind) === "read-only";
+  const supportsProviderSwitchingViaHandoff =
+    routeTarget?.kind === "server" ? threadSupportsProviderHandoff(serverProjection) : true;
+
+  return {
+    target,
+    activeChat: {
+      environmentId: activeEnvironmentId,
+      composerDraftTarget,
+      isLocalDraftThread: routeTarget?.kind === "draft",
+      isReadOnly,
+      entries,
+      providers,
+      settings,
+      composerDraft,
+      currentSelection,
+      currentDriver,
+      hasStartedSession:
+        routeTarget?.kind === "server" &&
+        (serverRuntime !== null || (serverThread?.runtime ?? null) !== null),
+      activeRuntimeProviderInstanceId: runtimeProvider,
+      serverThreadModelSelection: serverThread?.modelSelection ?? null,
+      lockedProvider,
+      supportsProviderSwitchingViaHandoff,
+    },
   };
 }
 
@@ -455,6 +849,289 @@ function AccountPlanTag(props: { readonly planLabel: string }) {
     <span className="shrink-0 rounded bg-info/15 px-1.5 py-0.5 text-3xs font-medium text-info-foreground">
       {props.planLabel}
     </span>
+  );
+}
+
+function subscriptionBadgeClasses(status: ResolvedAccountSubscription["status"]): string {
+  if (status === "expired") return "border-error/40 bg-error/12 text-error-foreground";
+  if (status === "expiring") return "border-warning/40 bg-warning/12 text-warning-foreground";
+  return "border-success/35 bg-success/10 text-success-foreground";
+}
+
+function subscriptionBarClasses(status: ResolvedAccountSubscription["status"]): string {
+  if (status === "expired") return "bg-error";
+  if (status === "expiring") return "bg-warning";
+  return "bg-success";
+}
+
+function formatSubscriptionRemainingLabel(
+  subscription: ResolvedAccountSubscription,
+  gt: ReturnType<typeof useGT>,
+  m: ReturnType<typeof useMessages>,
+): string {
+  if (subscription.status === "expired") return gt`Expired`;
+  if (subscription.remainingMs < DAY_MS) {
+    return gt`${{ duration: formatDuration(subscription.remainingMs, m) }} left`;
+  }
+  return gt`${{ days: subscription.remainingDays }}d left`;
+}
+
+function formatSubscriptionTooltip(
+  subscription: ResolvedAccountSubscription,
+  now: number,
+  gt: ReturnType<typeof useGT>,
+  m: ReturnType<typeof useMessages>,
+): string {
+  const endDate = formatSubscriptionDateYmd(subscription.expiresAt);
+  const startDate = subscription.activeStart
+    ? formatSubscriptionDateYmd(subscription.activeStart)
+    : null;
+  const remaining =
+    subscription.status === "expired"
+      ? gt`Expired`
+      : gt`${{ duration: formatDuration(Math.max(0, subscription.expiresAtMs - now), m) }} left`;
+  const rangeLine = startDate ? `${startDate} → ${endDate}` : gt`Expires ${{ date: endDate }}`;
+  const sourceLabel = subscription.source === "auto" ? gt`Auto-detected` : gt`Manually set`;
+  return `${gt`Subscription validity`}\n${rangeLine} · ${remaining}\n${sourceLabel}`;
+}
+
+function AccountSubscriptionReadOnlyBadge(props: {
+  readonly subscription: ResolvedAccountSubscription;
+  readonly now: number;
+}) {
+  const { subscription, now } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const remainingLabel = formatSubscriptionRemainingLabel(subscription, gt, m);
+  const tooltip = formatSubscriptionTooltip(subscription, now, gt, m);
+
+  return (
+    <SharedTooltipTrigger
+      label={<span className="whitespace-pre-line">{tooltip}</span>}
+      render={
+        <span
+          data-account-subscription-badge={subscription.status}
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-3xs font-medium tabular-nums",
+            subscriptionBadgeClasses(subscription.status),
+          )}
+        />
+      }
+    >
+      <CalendarClockIcon aria-hidden="true" className="size-2.5 shrink-0 opacity-85" />
+      <span>{remainingLabel}</span>
+    </SharedTooltipTrigger>
+  );
+}
+
+function AccountSubscriptionControl(props: {
+  readonly displayName: string;
+  readonly subscription: ResolvedAccountSubscription | null;
+  readonly manualExpiresAt: string | null;
+  readonly now: number;
+  readonly onSave: (expiresAt: string | null) => void;
+}) {
+  const { displayName, subscription, manualExpiresAt, now, onSave } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const [draftDate, setDraftDate] = useState("");
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen) {
+      setDraftDate(
+        formatSubscriptionDateYmd(manualExpiresAt ?? subscription?.expiresAt) ||
+          addMonthsToDateYmd(now, 1),
+      );
+    }
+  };
+
+  const applyDate = (nextDate: string | null) => {
+    onSave(nextDate);
+    setOpen(false);
+  };
+
+  const isDraftValid = parseSubscriptionExpiryMs(draftDate) !== null;
+  const remainingLabel = subscription
+    ? formatSubscriptionRemainingLabel(subscription, gt, m)
+    : null;
+  const shortDate = subscription ? formatSubscriptionShortDate(subscription.expiresAt, now) : "";
+  const fullEndDate = subscription ? formatSubscriptionDateYmd(subscription.expiresAt) : "";
+  const fullStartDate = subscription?.activeStart
+    ? formatSubscriptionDateYmd(subscription.activeStart)
+    : null;
+  const tooltip = subscription
+    ? formatSubscriptionTooltip(subscription, now, gt, m)
+    : gt`Set subscription expiration date`;
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <SharedTooltipTrigger
+        label={<span className="whitespace-pre-line">{tooltip}</span>}
+        render={
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                data-account-subscription-control={subscription ? subscription.status : "unset"}
+                aria-label={gt`Subscription validity for ${{ account: displayName }}`}
+                className={cn(
+                  "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded border px-1.5 py-0.5 text-3xs font-medium tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  subscription
+                    ? cn(subscriptionBadgeClasses(subscription.status), "hover:brightness-105")
+                    : "border-dashed border-border/65 bg-background/50 text-muted-foreground hover:border-border hover:text-foreground",
+                )}
+              />
+            }
+          />
+        }
+      >
+        {subscription ? (
+          <>
+            <CalendarClockIcon aria-hidden="true" className="size-2.5 shrink-0 opacity-85" />
+            <span>{remainingLabel}</span>
+            {shortDate ? (
+              <>
+                <span aria-hidden="true" className="opacity-50">
+                  ·
+                </span>
+                <span className="opacity-90">{shortDate}</span>
+              </>
+            ) : null}
+            {subscription.remainingFraction !== null ? (
+              <span
+                aria-hidden="true"
+                className="ms-0.5 h-1 w-6 overflow-hidden rounded-full bg-current/20"
+              >
+                <span
+                  className="block h-full rounded-full bg-current"
+                  style={{
+                    width: `${subscription.remainingFraction > 0 ? Math.max(8, Math.round(subscription.remainingFraction * 100)) : 0}%`,
+                  }}
+                />
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <CalendarPlusIcon aria-hidden="true" className="size-2.5 shrink-0 opacity-75" />
+            <span>
+              <T>Set validity</T>
+            </span>
+          </>
+        )}
+      </SharedTooltipTrigger>
+
+      <PopoverPopup side="top" align="start" sideOffset={6} padding="none" width="sm">
+        <div className="flex flex-col gap-2.5 p-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              <T>Subscription validity</T>
+            </span>
+            {subscription ? (
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-3xs font-medium text-muted-foreground">
+                {subscription.source === "auto" ? <T>Auto</T> : <T>Manual</T>}
+              </span>
+            ) : null}
+          </div>
+
+          {subscription ? (
+            <div className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-muted/35 px-2.5 py-2 tabular-nums">
+              <div className="flex items-center justify-between gap-2 text-2xs">
+                <span
+                  className={cn(
+                    "font-semibold",
+                    subscription.status === "expired"
+                      ? "text-error-foreground"
+                      : subscription.status === "expiring"
+                        ? "text-warning-foreground"
+                        : "text-success-foreground",
+                  )}
+                >
+                  {remainingLabel}
+                </span>
+                <span className="text-muted-foreground">{fullEndDate}</span>
+              </div>
+              {subscription.remainingFraction !== null && fullStartDate ? (
+                <>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={cn(
+                        "h-full rounded-full",
+                        subscriptionBarClasses(subscription.status),
+                      )}
+                      style={{
+                        width: `${Math.round(subscription.remainingFraction * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-3xs text-muted-foreground">
+                    <span>{fullStartDate}</span>
+                    <span>{fullEndDate}</span>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-1">
+            <label className="text-2xs text-muted-foreground">
+              <T>Expiration date</T>
+              <input
+                type="date"
+                value={draftDate}
+                onChange={(event) => setDraftDate(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && isDraftValid) {
+                    event.preventDefault();
+                    applyDate(draftDate);
+                  }
+                }}
+                className="mt-1 h-7 w-full rounded-md border border-border/70 bg-background px-2 text-xs text-foreground outline-none focus:border-ring focus:ring-1 focus:ring-inset focus:ring-ring"
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center gap-1">
+            {(
+              [
+                { months: 1, label: gt`+1 mo` },
+                { months: 3, label: gt`+3 mo` },
+                { months: 12, label: gt`+1 yr` },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.months}
+                type="button"
+                onClick={() => applyDate(addMonthsToDateYmd(now, preset.months))}
+                className="flex-1 cursor-pointer rounded-md border border-border/60 bg-background/70 px-1.5 py-1 text-3xs font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            {manualExpiresAt ? (
+              <Button size="xs" variant="ghost-muted" onClick={() => applyDate(null)}>
+                {subscription?.autoExpiresAt ? <T>Reset to auto</T> : <T>Clear</T>}
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Button
+              size="xs"
+              variant="default"
+              disabled={!isDraftValid}
+              onClick={() => applyDate(draftDate)}
+            >
+              <T>Save</T>
+            </Button>
+          </div>
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -498,6 +1175,56 @@ function AccountRefreshButton(props: {
       onClick={onClick}
     >
       <RefreshIcon size="sm" refreshing={refreshing} />
+    </Button>
+  );
+}
+
+function AccountUseButton(props: {
+  readonly displayName: string;
+  readonly isActive: boolean;
+  readonly disabledReason: string | null;
+  readonly onClick: () => void;
+}) {
+  const { displayName, isActive, disabledReason, onClick } = props;
+  const gt = useGT();
+
+  if (isActive) {
+    return (
+      <Button
+        size="xs"
+        variant="outline"
+        disabled
+        aria-label={gt`${{ account: displayName }} is in use`}
+      >
+        {gt({ context: "button, account is currently active in the open chat" })`In use`}
+      </Button>
+    );
+  }
+
+  const label = gt({ context: "button, switches the current chat to this account" })`Use`;
+  if (disabledReason !== null) {
+    return (
+      <SharedTooltipTrigger label={disabledReason} render={<span className="inline-flex" />}>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled
+          aria-label={gt`Use ${{ account: displayName }}`}
+        >
+          {label}
+        </Button>
+      </SharedTooltipTrigger>
+    );
+  }
+
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      aria-label={gt`Use ${{ account: displayName }}`}
+      onClick={onClick}
+    >
+      {label}
     </Button>
   );
 }
@@ -655,8 +1382,13 @@ function AccountQuotaItem(props: {
   readonly showEmail: boolean;
   readonly isActive: boolean;
   readonly isExpanded: boolean;
+  readonly manualSubscriptionExpiresAt: string | null;
+  readonly showUseButton: boolean;
+  readonly useDisabledReason: string | null;
   readonly onToggleExpanded: (key: string) => void;
+  readonly onSetManualSubscriptionExpiry: (key: string, expiresAt: string | null) => void;
   readonly onRefreshOne: (entry: QuotaAccountEntry) => void;
+  readonly onUseAccount: (entry: QuotaAccountEntry) => void;
   readonly onOpenSettings: () => void;
 }) {
   const {
@@ -666,8 +1398,13 @@ function AccountQuotaItem(props: {
     showEmail,
     isActive,
     isExpanded,
+    manualSubscriptionExpiresAt,
+    showUseButton,
+    useDisabledReason,
     onToggleExpanded,
+    onSetManualSubscriptionExpiry,
     onRefreshOne,
+    onUseAccount,
     onOpenSettings,
   } = props;
   const gt = useGT();
@@ -695,6 +1432,11 @@ function AccountQuotaItem(props: {
   const handleRefreshOne = () => onRefreshOne(entry);
   const collapsedCodexPlanLabel =
     !isExpanded && provider.driver === "codex" && !isSub2Api ? entry.planLabel : null;
+  const subscription = resolveAccountSubscription({
+    provider,
+    manualExpiresAt: manualSubscriptionExpiresAt,
+    now,
+  });
 
   return (
     <div
@@ -754,6 +1496,9 @@ function AccountQuotaItem(props: {
                     {collapsedCodexPlanLabel ? (
                       <AccountPlanTag planLabel={collapsedCodexPlanLabel} />
                     ) : null}
+                    {!isExpanded && subscription ? (
+                      <AccountSubscriptionReadOnlyBadge subscription={subscription} now={now} />
+                    ) : null}
                   </div>
                   {emailDisplay ? (
                     <span className="truncate text-2xs text-muted-foreground">{emailDisplay}</span>
@@ -806,6 +1551,9 @@ function AccountQuotaItem(props: {
                     {collapsedCodexPlanLabel ? (
                       <AccountPlanTag planLabel={collapsedCodexPlanLabel} />
                     ) : null}
+                    {subscription ? (
+                      <AccountSubscriptionReadOnlyBadge subscription={subscription} now={now} />
+                    ) : null}
                     <QuotaInlineSummary
                       protection={protection}
                       windows={windows}
@@ -851,6 +1599,14 @@ function AccountQuotaItem(props: {
             disabled={refreshDisabled}
             refreshing={isRefreshingThis}
             onClick={handleRefreshOne}
+          />
+        ) : null}
+        {!isExpanded && viewMode === "list" && showUseButton ? (
+          <AccountUseButton
+            displayName={entry.displayName}
+            isActive={isActive}
+            disabledReason={useDisabledReason}
+            onClick={() => onUseAccount(entry)}
           />
         ) : null}
       </div>
@@ -907,6 +1663,13 @@ function AccountQuotaItem(props: {
               {formatCheckedAgo(provider.usageLimits?.checkedAt, now, gt, m)}
             </span>
             <div className="flex shrink-0 items-center gap-1">
+              <AccountSubscriptionControl
+                displayName={entry.displayName}
+                subscription={subscription}
+                manualExpiresAt={manualSubscriptionExpiresAt}
+                now={now}
+                onSave={(expiresAt) => onSetManualSubscriptionExpiry(entry.key, expiresAt)}
+              />
               <AccountRefreshButton
                 displayName={entry.displayName}
                 disabled={refreshDisabled}
@@ -921,6 +1684,14 @@ function AccountQuotaItem(props: {
               >
                 <SettingsIcon aria-hidden="true" className="size-3.5" />
               </Button>
+              {showUseButton ? (
+                <AccountUseButton
+                  displayName={entry.displayName}
+                  isActive={isActive}
+                  disabledReason={useDisabledReason}
+                  onClick={() => onUseAccount(entry)}
+                />
+              ) : null}
             </div>
           </div>
         </>
@@ -940,29 +1711,175 @@ function AccountsQuotaOverview(props: {
   const Description = anchored ? "p" : DialogDescription;
   const Close = anchored ? PopoverClose : DialogClose;
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const registry = use(RegistryContext);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+  const applyThreadModelPick = useApplyThreadModelPick();
+  const setComposerDraftModelSelection = useComposerDraftStore((store) => store.setModelSelection);
+  const setStickyComposerModelSelection = useComposerDraftStore(
+    (store) => store.setStickyModelSelection,
+  );
+  const stickyModelSelectionByProvider = useComposerDraftStore(
+    (store) => store.stickyModelSelectionByProvider,
+  );
+  const stickyOptionsByModelByProvider = useComposerDraftStore(
+    (store) => store.stickyOptionsByModelByProvider,
+  );
 
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
 
   const [search, setSearch] = useState("");
-  const [driverFilter, setDriverFilter] = useState<DriverFilter>("all");
-  const [sortByRemaining, setSortByRemaining] = useState(false);
-  const [showEmail, setShowEmail] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>("cards");
+  const [preferences, setPreferences] = useLocalStorage(
+    ACCOUNTS_QUOTA_PREFERENCES_STORAGE_KEY,
+    DEFAULT_ACCOUNTS_QUOTA_PREFERENCES,
+    AccountsQuotaPreferencesSchema,
+  );
+  const { sortByRemaining, showEmail, viewMode } = preferences;
+  const setDriverFilter = (next: DriverFilter) =>
+    setPreferences((current) => ({ ...current, driverFilter: next }));
+  const setSortByRemaining = (updater: (current: boolean) => boolean) =>
+    setPreferences((current) => ({
+      ...current,
+      sortByRemaining: updater(current.sortByRemaining),
+    }));
+  const setShowEmail = (updater: (current: boolean) => boolean) =>
+    setPreferences((current) => ({
+      ...current,
+      showEmail: updater(current.showEmail),
+    }));
+  const setViewMode = (next: ViewMode) =>
+    setPreferences((current) => ({ ...current, viewMode: next }));
   const refreshingAll = useAccountsQuotaDialogStore((state) => state.refreshingAll);
 
-  const routeAccountTarget = useActiveRouteAccountTarget(presentations);
+  const { target: routeAccountTarget, activeChat } = useActiveRouteChatContext(presentations);
   const activeTarget = explicitTarget ?? routeAccountTarget;
   const activeTargetKey =
     activeTarget && activeTarget.providerInstanceId !== null
       ? `${activeTarget.environmentId}:${activeTarget.providerInstanceId}`
       : null;
+
+  const resolveAccountUseState = (entry: QuotaAccountEntry) => {
+    if (activeChat === null) {
+      return {
+        modelSelection: null as ModelSelection | null,
+        disabledReason: null as string | null,
+      };
+    }
+    if (entry.environmentId !== activeChat.environmentId) {
+      return {
+        modelSelection: null,
+        disabledReason: gt`Belongs to another environment`,
+      };
+    }
+    if (activeChat.isReadOnly) {
+      return {
+        modelSelection: null,
+        disabledReason: gt`This conversation is read-only`,
+      };
+    }
+    if (!entry.connected) {
+      return {
+        modelSelection: null,
+        disabledReason: gt`Environment is disconnected`,
+      };
+    }
+    const providerEntry = activeChat.entries.find(
+      (candidate) => candidate.instanceId === entry.provider.instanceId,
+    );
+    if (!providerEntry || !isProviderInstancePickerReady(providerEntry)) {
+      return {
+        modelSelection: null,
+        disabledReason: gt`Account is not ready to use`,
+      };
+    }
+    const modelSelection = resolveAccountSwitchModelSelection({
+      targetEntry: providerEntry,
+      settings: activeChat.settings,
+      currentSelection: activeChat.currentSelection,
+      currentDriver: activeChat.currentDriver,
+      draftSelectionForTarget:
+        activeChat.composerDraft?.modelSelectionByProvider[entry.provider.instanceId],
+      stickySelectionForTarget: stickyModelSelectionByProvider[entry.provider.instanceId],
+      stickyOptionsByModel: stickyOptionsByModelByProvider[entry.provider.instanceId],
+    });
+    if (modelSelection === null) {
+      return {
+        modelSelection: null,
+        disabledReason: gt`No available models for this account`,
+      };
+    }
+    if (!activeChat.supportsProviderSwitchingViaHandoff && activeChat.lockedProvider !== null) {
+      if (entry.provider.driver !== activeChat.lockedProvider) {
+        return {
+          modelSelection,
+          disabledReason: gt`Start a new chat to switch providers`,
+        };
+      }
+      if (activeChat.activeRuntimeProviderInstanceId !== null) {
+        const currentProvider = activeChat.providers.find(
+          (snapshot) => snapshot.instanceId === activeChat.activeRuntimeProviderInstanceId,
+        );
+        if (
+          currentProvider?.continuation?.groupKey &&
+          entry.provider.continuation?.groupKey &&
+          currentProvider.continuation.groupKey !== entry.provider.continuation.groupKey
+        ) {
+          return {
+            modelSelection,
+            disabledReason: gt`Start a new chat to switch providers`,
+          };
+        }
+      }
+    }
+    if (activeChat.serverThreadModelSelection !== null) {
+      const blockReason = getStartedThreadModelChangeBlockReason(
+        {
+          hasStartedSession: activeChat.hasStartedSession,
+          supportsProviderSwitchingViaHandoff: activeChat.supportsProviderSwitchingViaHandoff,
+          currentModelSelection: activeChat.serverThreadModelSelection,
+          currentProviderInstanceId: activeChat.activeRuntimeProviderInstanceId,
+          nextModelSelection: modelSelection,
+        },
+        m,
+      );
+      if (blockReason) {
+        return {
+          modelSelection,
+          disabledReason: blockReason.title,
+        };
+      }
+    }
+    return { modelSelection, disabledReason: null };
+  };
+
+  const handleUseAccount = (entry: QuotaAccountEntry) => {
+    if (activeChat === null) return;
+    const { modelSelection, disabledReason } = resolveAccountUseState(entry);
+    if (disabledReason !== null || modelSelection === null) {
+      if (disabledReason) {
+        toastManager.add({
+          type: "warning",
+          title: disabledReason,
+        });
+      }
+      return;
+    }
+    cancelHeldComposerSend(composerTargetKey(activeChat.composerDraftTarget));
+    setComposerDraftModelSelection(activeChat.composerDraftTarget, modelSelection, {
+      explicit: true,
+      replaceOptions: true,
+    });
+    setStickyComposerModelSelection(modelSelection);
+    if (!activeChat.isLocalDraftThread) {
+      void applyThreadModelPick(activeChat.composerDraftTarget);
+    }
+    onClose();
+  };
 
   const handleOpenProvidersSettings = () => {
     onClose();
@@ -1045,19 +1962,12 @@ function AccountsQuotaOverview(props: {
       ? activeTargetKey
       : null;
 
-  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string> | null>(null);
-  const expanded = expandedKeys ?? new Set(activeEntryKey ? [activeEntryKey] : []);
-
   const toggleExpanded = (key: string) => {
-    setExpandedKeys((current) => {
-      const next = new Set(current ?? expanded);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
+    setPreferences((current) => toggleAccountCardExpanded(current, key));
+  };
+
+  const setManualSubscriptionExpiry = (key: string, expiresAt: string | null) => {
+    setPreferences((current) => setAccountManualSubscriptionExpiry(current, key, expiresAt));
   };
 
   const antigravityCount = allEntries.filter(
@@ -1070,6 +1980,13 @@ function AccountsQuotaOverview(props: {
     (entry) => entry.provider.driver === "claudeAgent" && entry.provider.auth.type !== "sub2api",
   ).length;
   const sub2ApiCount = allEntries.filter((entry) => entry.provider.auth.type === "sub2api").length;
+
+  const driverFilter = resolveEffectiveDriverFilter(preferences.driverFilter, {
+    antigravity: antigravityCount,
+    codex: codexCount,
+    claudeAgent: claudeCount,
+    sub2api: sub2ApiCount,
+  });
 
   const query = search.trim().toLowerCase();
   const filteredEntries = allEntries.filter((entry) => {
@@ -1107,6 +2024,11 @@ function AccountsQuotaOverview(props: {
           return leftActive - rightActive;
         })
       : filteredEntries;
+
+  const hasAnyExpanded = sortedEntries.some((entry) =>
+    isAccountCardExpanded(preferences, entry.key),
+  );
+  const toggleAllExpandedLabel = hasAnyExpanded ? gt`Collapse all` : gt`Expand all`;
 
   return (
     <div
@@ -1305,6 +2227,33 @@ function AccountsQuotaOverview(props: {
             <ListIcon aria-hidden="true" className="size-3.5" />
           </button>
         </div>
+
+        <SharedTooltipTrigger
+          label={toggleAllExpandedLabel}
+          render={
+            <button
+              type="button"
+              disabled={sortedEntries.length === 0}
+              aria-label={toggleAllExpandedLabel}
+              onClick={() =>
+                setPreferences((current) =>
+                  setAllAccountCardsExpanded(
+                    current,
+                    sortedEntries.map((entry) => entry.key),
+                    !hasAnyExpanded,
+                  ),
+                )
+              }
+              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-border/60 bg-background/70 text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            />
+          }
+        >
+          {hasAnyExpanded ? (
+            <ChevronsDownUpIcon aria-hidden="true" className="size-3.5" />
+          ) : (
+            <ChevronsUpDownIcon aria-hidden="true" className="size-3.5" />
+          )}
+        </SharedTooltipTrigger>
       </div>
 
       {/* Accounts grid / list */}
@@ -1325,21 +2274,34 @@ function AccountsQuotaOverview(props: {
               viewMode === "cards" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
             )}
           >
-            {sortedEntries.map((entry) => (
-              <AccountQuotaItem
-                onClose={onClose}
-                key={entry.key}
-                entry={entry}
-                viewMode={viewMode}
-                now={now}
-                showEmail={showEmail}
-                isActive={entry.key === activeEntryKey}
-                isExpanded={expanded.has(entry.key)}
-                onToggleExpanded={toggleExpanded}
-                onRefreshOne={triggerRefreshOne}
-                onOpenSettings={handleOpenProvidersSettings}
-              />
-            ))}
+            {sortedEntries.map((entry) => {
+              const isActive = entry.key === activeEntryKey;
+              const useDisabledReason = isActive
+                ? null
+                : resolveAccountUseState(entry).disabledReason;
+              return (
+                <AccountQuotaItem
+                  onClose={onClose}
+                  key={entry.key}
+                  entry={entry}
+                  viewMode={viewMode}
+                  now={now}
+                  showEmail={showEmail}
+                  isActive={isActive}
+                  isExpanded={isAccountCardExpanded(preferences, entry.key)}
+                  manualSubscriptionExpiresAt={
+                    preferences.subscriptionExpiresAtByKey[entry.key] ?? null
+                  }
+                  showUseButton={activeChat !== null}
+                  useDisabledReason={useDisabledReason}
+                  onToggleExpanded={toggleExpanded}
+                  onSetManualSubscriptionExpiry={setManualSubscriptionExpiry}
+                  onRefreshOne={triggerRefreshOne}
+                  onUseAccount={handleUseAccount}
+                  onOpenSettings={handleOpenProvidersSettings}
+                />
+              );
+            })}
           </div>
         )}
       </div>

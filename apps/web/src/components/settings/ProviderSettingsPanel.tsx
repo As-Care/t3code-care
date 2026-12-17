@@ -103,6 +103,7 @@ import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
+import { ScopedSwitch } from "./ScopedSwitch";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
@@ -1256,6 +1257,30 @@ export function EnvironmentProviderSettings({
           }
         />
         <CompactIdleThreadsRow />
+        <SettingsRow
+          serverScoped
+          settingKeys={["autoWarmupFiveHourQuota"]}
+          {...searchableSetting("auto-warmup-five-hour-quota")}
+          description={gt`When refreshing usage limits, silently send a minimal prompt to accounts with an unstarted 5-hour quota window to start its reset countdown early.`}
+          resetAction={
+            settings.autoWarmupFiveHourQuota ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset auto-warmup 5-hour quota windows to default`}
+                onClick={() => updateSettings({ autoWarmupFiveHourQuota: false })}
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["autoWarmupFiveHourQuota"]}
+              checked={settings.autoWarmupFiveHourQuota}
+              onCheckedChange={(checked) =>
+                updateSettings({ autoWarmupFiveHourQuota: Boolean(checked) })
+              }
+              aria-label={gt`Auto-warmup 5-hour quota windows`}
+            />
+          }
+        />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (

@@ -252,19 +252,59 @@ export const layer: Layer.Layer<
         return yield* invalidTarget();
       }
       const targetOrdinal = checkpoint.appRunOrdinal ?? checkpoint.ordinalWithinScope;
+      // Rolled-back turns remain in audit history but no longer exist in the provider conversation.
+      const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
+      const providerThreadTurns = context.providerTurns.filter(
+        (turn) =>
+          turn.providerThreadId === providerThread.id &&
+          (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
+      );
+      // A first prompt stopped before the provider started left no native conversation to rewind.
+      const providerNeverStarted =
+        providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
+      const handoffBoundary =
+        !intermediateBaseline &&
+        targetOrdinal > 0 &&
+        providerThread.firstRunOrdinal === targetOrdinal + 1 &&
+        context.targetRun !== undefined &&
+        context.targetRun.providerThreadId !== providerThread.id &&
+        (providerNeverStarted || rewindHandoff?.delivery?.status === "inline");
+
       let rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget;
-      if (targetOrdinal === 0 || intermediateBaseline) {
+      if (targetOrdinal === 0 || intermediateBaseline || handoffBoundary) {
         rollbackTarget = {
           type: "thread_start",
           checkpointId: checkpoint.id,
           appRunOrdinal: 0,
         };
       } else {
-        const targetTurn =
+        const directTurn =
           latestProviderTurnForAttempt(context.providerTurns, targetAttempt?.id) ??
           context.providerTurns.find((turn) => turn.id === targetAttempt?.providerTurnId);
+        const unstartedSameThreadTarget =
+          directTurn === undefined &&
+          context.targetRun !== undefined &&
+          context.targetRun.providerThreadId === providerThread.id;
+        const effectiveAttempt = unstartedSameThreadTarget
+          ? context.fallbackTargetAttempt
+          : targetAttempt;
+        const targetTurn = unstartedSameThreadTarget
+          ? (latestProviderTurnForAttempt(context.providerTurns, effectiveAttempt?.id) ??
+            context.providerTurns.find((turn) => turn.id === effectiveAttempt?.providerTurnId))
+          : directTurn;
+
         if (
-          targetAttempt === undefined ||
+          unstartedSameThreadTarget &&
+          effectiveAttempt === undefined &&
+          targetTurn === undefined
+        ) {
+          rollbackTarget = {
+            type: "thread_start",
+            checkpointId: checkpoint.id,
+            appRunOrdinal: 0,
+          };
+        } else if (
+          effectiveAttempt === undefined ||
           targetTurn === undefined ||
           targetTurn.providerThreadId !== providerThread.id
         ) {
@@ -274,23 +314,24 @@ export const layer: Layer.Layer<
             providerThreadId: input.providerThreadId,
             checkpointId: input.checkpointId,
           });
+        } else {
+          const { attempt } = yield* projections.getProviderControlContext(input.threadId, {
+            providerThreadId: providerThread.id,
+            providerTurnId: targetTurn.id,
+            attemptId: effectiveAttempt.id,
+          });
+          const message =
+            attempt === undefined
+              ? undefined
+              : yield* projections.getRunMessage(input.threadId, attempt.runId);
+          rollbackTarget = {
+            type: "provider_turn",
+            checkpointId: checkpoint.id,
+            appRunOrdinal: targetOrdinal,
+            providerTurn: targetTurn,
+            ...(message === undefined ? {} : { message }),
+          };
         }
-        const { attempt } = yield* projections.getProviderControlContext(input.threadId, {
-          providerThreadId: providerThread.id,
-          providerTurnId: targetTurn.id,
-          attemptId: targetAttempt.id,
-        });
-        const message =
-          attempt === undefined
-            ? undefined
-            : yield* projections.getRunMessage(input.threadId, attempt.runId);
-        rollbackTarget = {
-          type: "provider_turn",
-          checkpointId: checkpoint.id,
-          appRunOrdinal: targetOrdinal,
-          providerTurn: targetTurn,
-          ...(message === undefined ? {} : { message }),
-        };
       }
 
       const isolated = isCheckpointRestoreIsolated(context.thread, scope, taskFolder, {
@@ -474,17 +515,6 @@ export const layer: Layer.Layer<
         );
       }
 
-      // Rolled-back turns remain in audit history but no longer exist in the provider conversation.
-      const rolledBackAttemptIds = new Set(context.rolledBackAttemptIds);
-      const providerThreadTurns = context.providerTurns.filter(
-        (turn) =>
-          turn.providerThreadId === providerThread.id &&
-          (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
-      );
-
-      // A first prompt stopped before the provider started left no native conversation to rewind.
-      const providerNeverStarted =
-        providerThread.nativeThreadRef?.nativeId == null && providerThreadTurns.length === 0;
       const snapshot =
         runsToRollback.length === 0 || providerNeverStarted
           ? { providerThread }
@@ -544,7 +574,7 @@ export const layer: Layer.Layer<
                 ...snapshot.providerThread,
                 // Usage measured before the rewind counts discarded turns; the kept turns' reports remain.
                 contextUsage: null,
-                ...(intermediateBaseline
+                ...(intermediateBaseline || handoffBoundary
                   ? { firstRunOrdinal: providerThread.firstRunOrdinal }
                   : {}),
                 lastRunOrdinal: targetOrdinal === 0 ? null : targetOrdinal,
@@ -553,7 +583,9 @@ export const layer: Layer.Layer<
             }),
           );
           const handoffsToClear = [
-            ...(rewindHandoff === undefined ? [] : [rewindHandoff]),
+            ...(rewindHandoff !== undefined && rewindHandoff.delivery !== undefined
+              ? [rewindHandoff]
+              : []),
             ...(context.discardedInlineHandoffs ?? []).filter(
               (candidate) => candidate.id !== rewindHandoff?.id,
             ),

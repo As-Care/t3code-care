@@ -1,6 +1,7 @@
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   isIntermediateCheckpointBaseline,
+  findHandoffAtProviderThreadStart,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
@@ -435,7 +436,9 @@ export interface ProjectionCheckpointRollbackContext {
   readonly providerSession: OrchestrationV2ThreadProjection["providerSessions"][number] | undefined;
   readonly checkpoint: OrchestrationV2Checkpoint | undefined;
   readonly scope: OrchestrationV2CheckpointScope | undefined;
+  readonly targetRun?: OrchestrationV2Run | undefined;
   readonly targetAttempt: (typeof RollbackTargetAttempts.Type)[number] | undefined;
+  readonly fallbackTargetAttempt?: (typeof RollbackTargetAttempts.Type)[number] | undefined;
   readonly providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
   readonly rolledBackAttemptIds: ReadonlyArray<RunAttemptId>;
   readonly runsToRollback: ReadonlyArray<OrchestrationV2Run>;
@@ -7912,21 +7915,56 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   [yield* decodeContextHandoffPayload(rows[0].handoff)],
                 );
               }
+            } else if (
+              scope.kind === "root_run" &&
+              targetOrdinal > 0 &&
+              providerThread.firstRunOrdinal === targetOrdinal + 1
+            ) {
+              const [sourceRows, handoffRows] = yield* Effect.all([
+                sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
+                  WHERE thread_id = ${threadId} AND ordinal = ${targetOrdinal} AND status != 'rolled_back'`,
+                sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_context_handoffs
+                  WHERE thread_id = ${threadId} AND to_provider_thread_id = ${providerThread.id}
+                    AND strategy = 'full_thread_summary' AND status = 'ready'`,
+              ]);
+              if (sourceRows[0] !== undefined && handoffRows.length > 0) {
+                rewindHandoff = findHandoffAtProviderThreadStart(
+                  providerThread,
+                  yield* decodeRunPayload(sourceRows[0].payload_json),
+                  yield* decodeRows(decodeContextHandoffPayload, threadId)(handoffRows),
+                );
+              }
             }
             const [
+              targetRunRows,
               attemptRows,
+              fallbackAttemptRows,
               runRows,
               activeRunRows,
               sessionRows,
               rolledBackAttempts,
               staleRows,
             ] = yield* Effect.all([
+              sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
+            WHERE thread_id = ${threadId} AND ordinal = ${targetOrdinal}
+              AND status != 'rolled_back'`,
               sql`SELECT attempt.attempt_id AS id, attempt.provider_turn_id AS "providerTurnId"
             FROM orchestration_v2_projection_run_attempts AS attempt
             JOIN orchestration_v2_projection_runs AS run
               ON attempt.attempt_id = json_extract(run.payload_json, '$.activeAttemptId')
             WHERE run.thread_id = ${threadId} AND run.ordinal = ${targetOrdinal}
               AND run.status != 'rolled_back' AND attempt.thread_id = ${threadId}`,
+              sql`SELECT attempt.attempt_id AS id, attempt.provider_turn_id AS "providerTurnId"
+            FROM orchestration_v2_projection_run_attempts AS attempt
+            JOIN orchestration_v2_projection_runs AS run
+              ON attempt.attempt_id = json_extract(run.payload_json, '$.activeAttemptId')
+            WHERE run.thread_id = ${threadId} AND run.ordinal < ${targetOrdinal}
+              AND run.status != 'rolled_back'
+              AND json_extract(run.payload_json, '$.providerThreadId') = ${providerThread.id}
+              AND attempt.provider_turn_id IS NOT NULL
+              AND attempt.thread_id = ${threadId}
+            ORDER BY run.ordinal DESC
+            LIMIT 1`,
               sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
             WHERE thread_id = ${threadId} AND ordinal > ${targetOrdinal}
               AND status IN ('completed', 'interrupted', 'failed', 'cancelled')
@@ -7956,7 +7994,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   WHERE thread_id = ${threadId} AND kind = 'manual')))
             ORDER BY scope_id = ${scope.id} DESC, scope_id ASC, ordinal_within_scope ASC`,
             ]);
+            const targetRun =
+              targetRunRows[0] === undefined
+                ? undefined
+                : yield* decodeRunPayload(targetRunRows[0].payload_json);
             const targetAttempt = (yield* decodeRollbackTargetAttempts(attemptRows))[0];
+            const fallbackTargetAttempt = (yield* decodeRollbackTargetAttempts(
+              fallbackAttemptRows,
+            ))[0];
             const runsToRollback = yield* decodeRows(decodeRunPayload, threadId)(runRows);
             const rolledBackRunIds = runsToRollback.map((run) => run.id);
             const [nodeRows, turnRows, discardedInlineHandoffRows, discardedPlanRows] =
@@ -7971,7 +8016,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             WHERE thread_id = ${threadId} AND (
               provider_thread_id = ${providerThread.id}
               OR provider_turn_id = ${targetAttempt?.providerTurnId ?? null}
-              OR run_attempt_id = ${targetAttempt?.id ?? null})
+              OR run_attempt_id = ${targetAttempt?.id ?? null}
+              OR provider_turn_id = ${fallbackTargetAttempt?.providerTurnId ?? null}
+              OR run_attempt_id = ${fallbackTargetAttempt?.id ?? null})
             ORDER BY provider_thread_id ASC, ordinal ASC`,
                 rolledBackRunIds.length === 0
                   ? Effect.succeed<ReadonlyArray<PayloadRow>>([])
@@ -8002,7 +8049,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 decodeContextHandoffPayload,
                 threadId,
               )(discardedInlineHandoffRows),
+              targetRun,
               targetAttempt,
+              fallbackTargetAttempt,
               runsToRollback,
               hasActiveRun: activeRunRows[0]?.active === 1,
               providerSession:

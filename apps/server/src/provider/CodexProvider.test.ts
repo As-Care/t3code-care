@@ -19,6 +19,7 @@ import {
   checkCodexProviderStatus,
   codexCustomEndpoint,
   codexRoutesSpendNativeQuota,
+  extractCodexSubscriptionFromIdToken,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
 } from "./CodexProvider.ts";
@@ -378,4 +379,23 @@ it("reports native quota only for an OpenAI login on a native route", () => {
   );
   assert.strictEqual(codexCustomEndpoint({ openai_base_url: "https://chatgpt.com/x" }), undefined);
   assert.strictEqual(codexCustomEndpoint({}), undefined);
+});
+
+it("extracts ChatGPT subscription dates from a Codex id_token JWT", () => {
+  const payload = Buffer.from(
+    JSON.stringify({
+      "https://api.openai.com/auth": {
+        chatgpt_plan_type: "promax",
+        chatgpt_subscription_active_start: "2026-11-21T14:15:00+00:00",
+        chatgpt_subscription_active_until: "2026-12-21T14:15:00+00:00",
+      },
+    }),
+  ).toString("base64url");
+  const token = `eyJhbGciOiJSUzI1NiJ9.${payload}.sig`;
+  assert.deepStrictEqual(extractCodexSubscriptionFromIdToken(token), {
+    subscriptionActiveStart: "2026-11-21T14:15:00.000Z",
+    subscriptionExpiresAt: "2026-12-21T14:15:00.000Z",
+  });
+  assert.deepStrictEqual(extractCodexSubscriptionFromIdToken("not-a-jwt"), {});
+  assert.deepStrictEqual(extractCodexSubscriptionFromIdToken(undefined), {});
 });

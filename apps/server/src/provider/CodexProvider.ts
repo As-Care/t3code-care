@@ -1,5 +1,6 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { pipe } from "effect/Function";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -249,6 +250,85 @@ function codexAccountEmail(account: CodexSchema.V2GetAccountResponse["account"])
   if (!account || account.type !== "chatgpt") return undefined;
   return account.email;
 }
+
+const OPENAI_AUTH_CLAIM_KEY = "https://api.openai.com/auth";
+
+const CodexAuthFileTokens = Schema.Struct({
+  tokens: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        id_token: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
+  ),
+});
+const decodeCodexAuthFileTokens = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CodexAuthFileTokens),
+);
+
+const CodexIdTokenSubscriptionClaims = Schema.Struct({
+  [OPENAI_AUTH_CLAIM_KEY]: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        chatgpt_subscription_active_start: Schema.optional(Schema.NullOr(Schema.String)),
+        chatgpt_subscription_active_until: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
+  ),
+});
+const decodeCodexIdTokenSubscriptionClaims = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CodexIdTokenSubscriptionClaims),
+);
+
+function parseCanonicalIsoDateTime(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const parsed = DateTime.make(value);
+  return Option.isSome(parsed) ? DateTime.formatIso(parsed.value) : undefined;
+}
+
+export function extractCodexSubscriptionFromIdToken(idToken: string | null | undefined): {
+  readonly subscriptionActiveStart?: string;
+  readonly subscriptionExpiresAt?: string;
+} {
+  if (!idToken) return {};
+  const parts = idToken.split(".");
+  if (parts.length !== 3 || !parts[1]) return {};
+  const decodedPayload = Base64Url.decodeString(parts[1]);
+  if (Result.isFailure(decodedPayload)) return {};
+  const claims = decodeCodexIdTokenSubscriptionClaims(decodedPayload.success);
+  if (Option.isNone(claims)) return {};
+  const openAiAuth = claims.value[OPENAI_AUTH_CLAIM_KEY];
+  if (!openAiAuth) return {};
+  const subscriptionActiveStart = parseCanonicalIsoDateTime(
+    openAiAuth.chatgpt_subscription_active_start,
+  );
+  const subscriptionExpiresAt = parseCanonicalIsoDateTime(
+    openAiAuth.chatgpt_subscription_active_until,
+  );
+  return {
+    ...(subscriptionActiveStart ? { subscriptionActiveStart } : {}),
+    ...(subscriptionExpiresAt ? { subscriptionExpiresAt } : {}),
+  };
+}
+
+const readCodexAuthSubscription = Effect.fn("readCodexAuthSubscription")(function* (
+  codexHome: string | undefined,
+  environment: NodeJS.ProcessEnv | undefined,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const configuredHome = codexHome?.trim() || environment?.CODEX_HOME?.trim();
+  const resolvedHome = configuredHome
+    ? expandHomePath(configuredHome, homeDirectory)
+    : path.join(homeDirectory, ".codex");
+  const authPath = path.join(resolvedHome, "auth.json");
+  const raw = yield* fs.readFileString(authPath).pipe(Effect.orElseSucceed(() => undefined));
+  if (!raw) return {};
+  const parsed = decodeCodexAuthFileTokens(raw);
+  if (Option.isNone(parsed)) return {};
+  return extractCodexSubscriptionFromIdToken(parsed.value.tokens?.id_token);
+});
 
 export function codexDefaultReasoningEffortOverride(model: string): "medium" | undefined {
   return codexModelFamily(model) === "gpt-6-astra" ? "medium" : undefined;
@@ -993,6 +1073,12 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
     launchArgs: resolveCodexLaunchArgs(input.codexSettings.launchArgs, resolvedEnvironment),
     environment: resolvedEnvironment,
   };
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const readSubscription = readCodexAuthSubscription(
+    input.codexSettings.homePath,
+    resolvedEnvironment,
+  ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path));
   return yield* input.helper
     .withClient(launch, (client) =>
       Effect.gen(function* () {
@@ -1011,7 +1097,15 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
           return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
         }
         const email = codexAccountEmail(accountResponse.account);
-        const baseAuth = email ? { email } : undefined;
+        const subscription =
+          accountResponse.account?.type === "chatgpt" ? yield* readSubscription : {};
+        const baseAuth =
+          email || subscription.subscriptionActiveStart || subscription.subscriptionExpiresAt
+            ? {
+                ...(email ? { email } : {}),
+                ...subscription,
+              }
+            : undefined;
         if (configResponse === undefined) {
           return {
             usageLimits: makeUnavailableUsageLimits({
@@ -1052,6 +1146,7 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
             ...(email ? { email } : {}),
             ...(workspaceId ? { workspaceId } : {}),
             ...(label ? { label } : {}),
+            ...subscription,
           },
         };
       }),
@@ -1309,6 +1404,17 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
           ? expandHomePath(codexSettings.homePath, yield* HostProcess.HomeDirectory)
           : undefined,
       );
+  const codexSubscription =
+    !managedAuth &&
+    accountStatus.auth.status === "authenticated" &&
+    accountStatus.auth.type === "chatgpt"
+      ? yield* readCodexAuthSubscription(codexSettings.homePath, resolvedEnvironment)
+      : {};
+  const enrichedAuth = {
+    ...accountStatus.auth,
+    ...codexSubscription,
+    ...(snapshot.endpoint ? { endpoint: snapshot.endpoint } : {}),
+  };
   // Sign-in guidance still applies when Codex itself says it needs an OpenAI login.
   const usageLimits =
     !snapshot.nativeUsage && !accountStatus.message
@@ -1343,9 +1449,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
       installed: true,
       version: snapshot.version ?? null,
       status: snapshot.models === undefined ? "warning" : accountStatus.status,
-      auth: snapshot.endpoint
-        ? { ...accountStatus.auth, endpoint: snapshot.endpoint }
-        : accountStatus.auth,
+      auth: enrichedAuth,
       ...(accountStatus.message
         ? { message: accountStatus.message }
         : snapshot.models === undefined

@@ -1817,6 +1817,60 @@ export function findProviderHandoffAtRewindBoundary(
   );
 }
 
+/** Matches a ready full-summary handoff prepared for the first run of `providerThread`. */
+export function findHandoffAtProviderThreadStart(
+  providerThread: OrchestrationV2ProviderThread,
+  predecessor: OrchestrationV2Run | undefined,
+  handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>,
+): OrchestrationV2ContextHandoff | undefined {
+  if (
+    predecessor === undefined ||
+    predecessor.status === "rolled_back" ||
+    predecessor.providerThreadId === null ||
+    predecessor.providerThreadId === providerThread.id ||
+    providerThread.firstRunOrdinal !== predecessor.ordinal + 1
+  )
+    return undefined;
+  const sourceId = predecessor.providerThreadId;
+  return handoffs.find(
+    (handoff) =>
+      handoff.toProviderThreadId === providerThread.id &&
+      handoff.fromProviderThreadIds.includes(sourceId) &&
+      handoff.coveredRunOrdinals.to === predecessor.ordinal &&
+      handoff.strategy === "full_thread_summary" &&
+      handoff.status === "ready",
+  );
+}
+
+/**
+ * True when rewinding to `predecessor` resets `providerThread` back to zero turns (either because
+ * its native session never started, e.g. interrupted before provider start, or because its first
+ * prompt carried an inline handoff that can be resent after rollback).
+ */
+export function isProviderThreadRollbackBoundary(input: {
+  readonly providerThread: OrchestrationV2ProviderThread;
+  readonly predecessor: OrchestrationV2Run | undefined;
+  readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
+  readonly providerThreadHasActiveTurns: boolean;
+}): boolean {
+  const { providerThread, predecessor, handoffs, providerThreadHasActiveTurns } = input;
+  if (
+    predecessor === undefined ||
+    predecessor.status === "rolled_back" ||
+    predecessor.providerThreadId === providerThread.id ||
+    providerThread.firstRunOrdinal !== predecessor.ordinal + 1
+  ) {
+    return false;
+  }
+  const providerNeverStarted =
+    providerThread.nativeThreadRef?.nativeId == null && !providerThreadHasActiveTurns;
+  if (providerNeverStarted) return true;
+  return (
+    findHandoffAtProviderThreadStart(providerThread, predecessor, handoffs)?.delivery?.status ===
+    "inline"
+  );
+}
+
 /**
  * The checkpoint a file rewind to run `targetOrdinal` restores a tracked repository to, given that
  * repository scope's checkpoints. Its records are sparse: the first snapshot at or after the

@@ -72,6 +72,7 @@ import {
   liveQuestionRequestIds,
   orchestratorMcpQuestionBlocksSend,
   isIntermediateCheckpointBaseline,
+  isProviderThreadRollbackBoundary,
   repositoryRewindCheckpoint,
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
@@ -16344,7 +16345,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
-        ["providerThreads", "checkpoints", "checkpointScopes", "runs", "providerTurns", "attempts"],
+        [
+          "providerThreads",
+          "checkpoints",
+          "checkpointScopes",
+          "runs",
+          "providerTurns",
+          "attempts",
+          "contextHandoffs",
+        ],
         { turnItemTypes: [], messageRoles: ["user"] },
       );
       if (projection.thread.deletedAt !== null) {
@@ -16535,23 +16544,49 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const targetRun = projection.runs.find((run) => run.ordinal === targetOrdinal);
         const targetProviderTurn =
           targetRun === undefined ? undefined : providerTurnForRun(projection, targetRun);
-        if (
-          targetRun === undefined ||
-          targetRun.status === "rolled_back" ||
-          targetProviderTurn === undefined
-        ) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: `Cannot roll back to checkpoint ${targetCheckpoint.id}: its provider turn is unavailable.`,
-          });
-        }
-        if (targetProviderTurn.providerThreadId !== providerThread.id) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: `Cannot roll back provider thread ${providerThread.id} to checkpoint ${targetCheckpoint.id}: target provider turn ${targetProviderTurn.id} belongs to provider thread ${targetProviderTurn.providerThreadId}.`,
-          });
+        const rolledBackRunIds = new Set(
+          projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+        );
+        const rolledBackAttemptIds = new Set(
+          projection.attempts
+            .filter((attempt) => rolledBackRunIds.has(attempt.runId))
+            .map((attempt) => attempt.id),
+        );
+        const providerThreadHasActiveTurns = projection.providerTurns.some(
+          (turn) =>
+            turn.providerThreadId === providerThread.id &&
+            (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId)),
+        );
+        const handoffBoundary = isProviderThreadRollbackBoundary({
+          providerThread,
+          predecessor: targetRun,
+          handoffs: projection.contextHandoffs,
+          providerThreadHasActiveTurns,
+        });
+        const unstartedSameThreadTarget =
+          targetRun !== undefined &&
+          targetRun.status !== "rolled_back" &&
+          targetRun.providerThreadId === providerThread.id &&
+          targetProviderTurn === undefined;
+        if (!handoffBoundary && !unstartedSameThreadTarget) {
+          if (
+            targetRun === undefined ||
+            targetRun.status === "rolled_back" ||
+            targetProviderTurn === undefined
+          ) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: `Cannot roll back to checkpoint ${targetCheckpoint.id}: its provider turn is unavailable.`,
+            });
+          }
+          if (targetProviderTurn.providerThreadId !== providerThread.id) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: `Cannot roll back provider thread ${providerThread.id} to checkpoint ${targetCheckpoint.id}: target provider turn ${targetProviderTurn.id} belongs to provider thread ${targetProviderTurn.providerThreadId}.`,
+            });
+          }
         }
       }
 

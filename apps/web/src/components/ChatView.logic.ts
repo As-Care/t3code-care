@@ -5,6 +5,7 @@ import { msg, plural, part } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import {
   findProviderHandoffAtRewindBoundary,
+  isProviderThreadRollbackBoundary,
   type OrchestrationV2ProviderTurn,
   type RunAttemptId,
 } from "@t3tools/contracts";
@@ -1795,13 +1796,28 @@ export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | nu
     ),
   );
   const attemptsById = new Map(projection.attempts.map((attempt) => [attempt.id, attempt]));
+  const rolledBackRunIds = new Set(
+    projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+  );
+  const rolledBackAttemptIds = new Set(
+    projection.attempts
+      .filter((attempt) => rolledBackRunIds.has(attempt.runId))
+      .map((attempt) => attempt.id),
+  );
   const providerTurnsById = new Map<
     OrchestrationV2ProviderTurn["id"],
     OrchestrationV2ProviderTurn
   >();
   const latestTurnByAttempt = new Map<RunAttemptId, OrchestrationV2ProviderTurn>();
+  let providerThreadHasActiveTurns = false;
   for (const turn of projection.providerTurns) {
     providerTurnsById.set(turn.id, turn);
+    if (
+      turn.providerThreadId === providerThread.id &&
+      (turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId))
+    ) {
+      providerThreadHasActiveTurns = true;
+    }
     if (turn.runAttemptId === null) continue;
     const latest = latestTurnByAttempt.get(turn.runAttemptId);
     if (latest === undefined || turn.ordinal > latest.ordinal) {
@@ -1822,8 +1838,20 @@ export function deriveAvailableRevertTurnCounts(projection: ThreadStructure | nu
     const providerTurn =
       latestTurnByAttempt.get(run.activeAttemptId) ??
       (attempt?.providerTurnId == null ? undefined : providerTurnsById.get(attempt.providerTurnId));
-    // A ready file checkpoint alone cannot restore the provider conversation.
-    if (providerTurn?.providerThreadId === providerThread.id) available.set(run.id, run.ordinal);
+    // A ready file checkpoint alone cannot restore the provider conversation, unless this run
+    // never reached the provider or sits at the start boundary of the active provider thread.
+    if (
+      providerTurn?.providerThreadId === providerThread.id ||
+      (run.providerThreadId === providerThread.id && providerTurn === undefined) ||
+      isProviderThreadRollbackBoundary({
+        providerThread,
+        predecessor: run,
+        handoffs: projection.contextHandoffs,
+        providerThreadHasActiveTurns,
+      })
+    ) {
+      available.set(run.id, run.ordinal);
+    }
   }
   return available;
 }
