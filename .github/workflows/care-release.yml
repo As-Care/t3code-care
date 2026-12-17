@@ -72,6 +72,24 @@ jobs:
     steps:
       - *checkout
       - *drop
+      - name: Select Xcode 26 for Apple Speech SDK
+        run: |
+          set -euo pipefail
+          sdk_major="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null | cut -d. -f1 || echo 0)"
+          if [[ "$sdk_major" -lt 26 ]]; then
+            xcode_app="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)"
+            if [[ -z "$xcode_app" ]]; then
+              xcode_app="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            fi
+            if [[ -z "$xcode_app" ]]; then
+              echo "No Xcode 26 installation found on runner. Installed Xcodes:" >&2
+              ls -d /Applications/Xcode*.app >&2 || true
+              exit 1
+            fi
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
       - *setup
       - name: Import only the Care signing identity
         env:
