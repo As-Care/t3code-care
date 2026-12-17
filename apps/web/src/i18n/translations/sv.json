@@ -11179,18 +11179,32 @@
   "2f1833ad03b2c8e2": "Tidigare agenter",
   "a5e8accd9ab1ecdd": "Kunde inte merga tillbaka",
   "23d9cb78e50a71b5": "Kunde inte koppla från agentsessionen",
+  "c1098007440c208c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta bort ", ["count"], " avslutad sidochatt?"],
+        "other": ["Ta bort ", ["count"], " avslutade sidochattar?"]
+      }
+    ]
+  ],
+  "23be96f0f3c19ddf": "Detta raderar deras konversationshistorik permanent.",
+  "e0eacea09ce85ac9": "Kunde inte ta bort avslutade sidochattar",
   "7816664d19416de2": ["Merga tillbaka till ", ["parentTitle"]],
   "4573882893fc6858": "Merga tillbaka till källkonversationen",
   "7de8abc5df9004cc": "Slutför en körning i den här forken innan du mergar tillbaka den",
   "3e43ba38dc317506": ["Merga tillbaka den här konversationen till ", ["parentTitle"]],
   "74a75caba8d196d3": "Merga tillbaka den här konversationen till källan",
   "70072b424c800470": ["Stoppa subagenten ", ["threadTitle"]],
+  "a4133b15922fd1b5": ["Ta bort sidochatt ", ["threadTitle"]],
   "010274c4de338057": ["Härkomst · ", ["runningCount"], " körs"],
   "205aebd39280171b": "Härkomst",
   "06dea1c0b1c820eb": "Öppna subagenter i panelen",
   "e9cc11706d0f04d4": "Fler trådåtgärder",
   "e570baebc968676c": ["Sidochattar · ", ["runningSideChats"], " körs"],
   "f3867dc4375508d8": "Sidochattar",
+  "f9885b94c43049b8": ["Ta bort avslutade sidochattar (", ["count"], ")"],
   "89dbdb4e59a009c0": [
     {
       "i": 1,
@@ -11198,6 +11212,7 @@
     },
     " misslyckades"
   ],
+  "fac14659a6b654ab": "Ta bort sidochatt",
   "075398ac562d74b0": "Koppla från agentsession",
   "dc702d4d869058ac": ["Det gick inte att lägga till ", ["name"]],
   "e1aa7836151aae97": ["Repo ", ["name"]],

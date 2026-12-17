@@ -11254,18 +11254,32 @@
   "2f1833ad03b2c8e2": "Agentes anteriores",
   "a5e8accd9ab1ecdd": "Não foi possível mesclar de volta",
   "23d9cb78e50a71b5": "Não foi possível desconectar a sessão do agente",
+  "c1098007440c208c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Excluir ", ["count"], " chat paralelo concluído?"],
+        "other": ["Excluir ", ["count"], " chats paralelos concluídos?"]
+      }
+    ]
+  ],
+  "23be96f0f3c19ddf": "Isso limpa permanentemente o histórico de conversa.",
+  "e0eacea09ce85ac9": "Não foi possível excluir os chats paralelos concluídos",
   "7816664d19416de2": ["Mesclar de volta em ", ["parentTitle"]],
   "4573882893fc6858": "Mesclar de volta na conversa de origem",
   "7de8abc5df9004cc": "Conclua uma execução neste fork antes de mesclá-lo de volta",
   "3e43ba38dc317506": ["Mesclar esta conversa de volta em ", ["parentTitle"]],
   "74a75caba8d196d3": "Mesclar esta conversa de volta na origem",
   "70072b424c800470": ["Parar o subagente ", ["threadTitle"]],
+  "a4133b15922fd1b5": ["Excluir chat paralelo ", ["threadTitle"]],
   "010274c4de338057": ["Linhagem · ", ["runningCount"], " em execução"],
   "205aebd39280171b": "Linhagem",
   "06dea1c0b1c820eb": "Abrir subagentes no painel",
   "e9cc11706d0f04d4": "Mais ações da thread",
   "e570baebc968676c": ["Chats paralelos · ", ["runningSideChats"], " em execução"],
   "f3867dc4375508d8": "Chats paralelos",
+  "f9885b94c43049b8": ["Excluir chats paralelos concluídos (", ["count"], ")"],
   "89dbdb4e59a009c0": [
     {
       "i": 1,
@@ -11273,6 +11287,7 @@
     },
     " falhou"
   ],
+  "fac14659a6b654ab": "Excluir chat paralelo",
   "075398ac562d74b0": "Desconectar a sessão do agente",
   "dc702d4d869058ac": ["Não foi possível adicionar ", ["name"]],
   "e1aa7836151aae97": ["Repositório ", ["name"]],

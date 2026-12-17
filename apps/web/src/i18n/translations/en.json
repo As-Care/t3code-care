@@ -11054,18 +11054,32 @@
   "2f1833ad03b2c8e2": "Previous agents",
   "a5e8accd9ab1ecdd": "Could not merge back",
   "23d9cb78e50a71b5": "Could not disconnect agent session",
+  "c1098007440c208c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Delete ", ["count"], " finished side chat?"],
+        "other": ["Delete ", ["count"], " finished side chats?"]
+      }
+    ]
+  ],
+  "23be96f0f3c19ddf": "This permanently clears their conversation history.",
+  "e0eacea09ce85ac9": "Could not delete finished side chats",
   "7816664d19416de2": ["Merge back to ", ["parentTitle"]],
   "4573882893fc6858": "Merge back to source conversation",
   "7de8abc5df9004cc": "Complete a run in this fork before merging it back",
   "3e43ba38dc317506": ["Merge this conversation back into ", ["parentTitle"]],
   "74a75caba8d196d3": "Merge this conversation back into its source",
   "70072b424c800470": ["Stop subagent ", ["threadTitle"]],
+  "a4133b15922fd1b5": ["Delete side chat ", ["threadTitle"]],
   "010274c4de338057": ["Lineage · ", ["runningCount"], " running"],
   "205aebd39280171b": "Lineage",
   "06dea1c0b1c820eb": "Open subagents in panel",
   "e9cc11706d0f04d4": "More thread actions",
   "e570baebc968676c": ["Side chats · ", ["runningSideChats"], " running"],
   "f3867dc4375508d8": "Side chats",
+  "f9885b94c43049b8": ["Delete finished side chats (", ["count"], ")"],
   "89dbdb4e59a009c0": [
     {
       "i": 1,
@@ -11073,6 +11087,7 @@
     },
     " failed"
   ],
+  "fac14659a6b654ab": "Delete side chat",
   "075398ac562d74b0": "Disconnect agent session",
   "dc702d4d869058ac": ["Could not add ", ["name"]],
   "e1aa7836151aae97": ["Repository ", ["name"]],

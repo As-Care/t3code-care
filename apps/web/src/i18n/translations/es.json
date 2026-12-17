@@ -11218,18 +11218,32 @@
   "2f1833ad03b2c8e2": "Agentes anteriores",
   "a5e8accd9ab1ecdd": "No se pudo fusionar de vuelta",
   "23d9cb78e50a71b5": "No se pudo desconectar la sesión del agente",
+  "c1098007440c208c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["¿Eliminar ", ["count"], " chat lateral finalizado?"],
+        "other": ["¿Eliminar ", ["count"], " chats laterales finalizados?"]
+      }
+    ]
+  ],
+  "23be96f0f3c19ddf": "Esto borra permanentemente su historial de conversación.",
+  "e0eacea09ce85ac9": "No se pudieron eliminar los chats laterales finalizados",
   "7816664d19416de2": ["Fusionar de vuelta en ", ["parentTitle"]],
   "4573882893fc6858": "Fusionar de vuelta en la conversación original",
   "7de8abc5df9004cc": "Completa una ejecución en esta bifurcación antes de fusionarla de vuelta",
   "3e43ba38dc317506": ["Fusionar esta conversación de vuelta en ", ["parentTitle"]],
   "74a75caba8d196d3": "Fusionar esta conversación de vuelta en su original",
   "70072b424c800470": ["Detener el subagente ", ["threadTitle"]],
+  "a4133b15922fd1b5": ["Eliminar chat lateral ", ["threadTitle"]],
   "010274c4de338057": ["Linaje · ", ["runningCount"], " en ejecución"],
   "205aebd39280171b": "Linaje",
   "06dea1c0b1c820eb": "Abrir subagentes en el panel",
   "e9cc11706d0f04d4": "Más acciones del hilo",
   "e570baebc968676c": ["Chats laterales · ", ["runningSideChats"], " en curso"],
   "f3867dc4375508d8": "Chats laterales",
+  "f9885b94c43049b8": ["Eliminar chats laterales finalizados (", ["count"], ")"],
   "89dbdb4e59a009c0": [
     {
       "i": 1,
@@ -11237,6 +11251,7 @@
     },
     " falló"
   ],
+  "fac14659a6b654ab": "Eliminar chat lateral",
   "075398ac562d74b0": "Desconectar la sesión del agente",
   "dc702d4d869058ac": ["No se pudo añadir ", ["name"]],
   "e1aa7836151aae97": ["Repositorio ", ["name"]],

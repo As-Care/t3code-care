@@ -11347,18 +11347,32 @@
   "2f1833ad03b2c8e2": "Frühere Agenten",
   "a5e8accd9ab1ecdd": "Zurückführen fehlgeschlagen",
   "23d9cb78e50a71b5": "Agentensitzung konnte nicht getrennt werden",
+  "c1098007440c208c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " abgeschlossenen Nebenchat löschen?"],
+        "other": ["", ["count"], " abgeschlossene Nebenchats löschen?"]
+      }
+    ]
+  ],
+  "23be96f0f3c19ddf": "Dadurch wird deren Gesprächsverlauf dauerhaft gelöscht.",
+  "e0eacea09ce85ac9": "Abgeschlossene Nebenchats konnten nicht gelöscht werden",
   "7816664d19416de2": ["In ", ["parentTitle"], " zurückführen"],
   "4573882893fc6858": "In die Quellunterhaltung zurückführen",
   "7de8abc5df9004cc": "Schließe einen Lauf in diesem Fork ab, bevor du ihn zurückführst",
   "3e43ba38dc317506": ["Diese Unterhaltung in ", ["parentTitle"], " zurückführen"],
   "74a75caba8d196d3": "Diese Unterhaltung in ihre Quelle zurückführen",
   "70072b424c800470": ["Subagent ", ["threadTitle"], " stoppen"],
+  "a4133b15922fd1b5": ["Nebenchat ", ["threadTitle"], " löschen"],
   "010274c4de338057": ["Abstammung · ", ["runningCount"], " laufen"],
   "205aebd39280171b": "Abstammung",
   "06dea1c0b1c820eb": "Subagenten im Panel öffnen",
   "e9cc11706d0f04d4": "Weitere Thread-Aktionen",
   "e570baebc968676c": ["Nebenchats · ", ["runningSideChats"], " laufen"],
   "f3867dc4375508d8": "Nebenchats",
+  "f9885b94c43049b8": ["Abgeschlossene Nebenchats löschen (", ["count"], ")"],
   "89dbdb4e59a009c0": [
     {
       "i": 1,
@@ -11366,6 +11380,7 @@
     },
     " fehlgeschlagen"
   ],
+  "fac14659a6b654ab": "Nebenchat löschen",
   "075398ac562d74b0": "Agentensitzung trennen",
   "dc702d4d869058ac": [["name"], " konnte nicht hinzugefügt werden"],
   "e1aa7836151aae97": ["Repository ", ["name"]],

@@ -12221,18 +12221,34 @@
   "2f1833ad03b2c8e2": "Poprzedni agenci",
   "a5e8accd9ab1ecdd": "Nie udało się scalić z powrotem",
   "23d9cb78e50a71b5": "Nie udało się rozłączyć sesji agenta",
+  "c1098007440c208c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunąć ", ["count"], " zakończony czat poboczny?"],
+        "few": ["Usunąć ", ["count"], " zakończone czaty poboczne?"],
+        "many": ["Usunąć ", ["count"], " zakończonych czatów pobocznych?"],
+        "other": ["Usunąć ", ["count"], " zakończonych czatów pobocznych?"]
+      }
+    ]
+  ],
+  "23be96f0f3c19ddf": "Spowoduje to trwałe usunięcie ich historii rozmów.",
+  "e0eacea09ce85ac9": "Nie udało się usunąć zakończonych czatów pobocznych",
   "7816664d19416de2": ["Scal z powrotem do ", ["parentTitle"]],
   "4573882893fc6858": "Scal z powrotem do rozmowy źródłowej",
   "7de8abc5df9004cc": "Zakończ uruchomienie w tym forku przed scaleniem z powrotem",
   "3e43ba38dc317506": ["Scal tę rozmowę z powrotem z ", ["parentTitle"]],
   "74a75caba8d196d3": "Scal tę rozmowę z powrotem z jej źródłem",
   "70072b424c800470": ["Zatrzymaj subagenta ", ["threadTitle"]],
+  "a4133b15922fd1b5": ["Usuń czat poboczny ", ["threadTitle"]],
   "010274c4de338057": ["Pochodzenie · ", ["runningCount"], " w toku"],
   "205aebd39280171b": "Pochodzenie",
   "06dea1c0b1c820eb": "Otwórz subagentów w panelu",
   "e9cc11706d0f04d4": "Więcej akcji wątku",
   "e570baebc968676c": ["Czaty boczne · ", ["runningSideChats"], " w toku"],
   "f3867dc4375508d8": "Czaty boczne",
+  "f9885b94c43049b8": ["Usuń zakończone czaty poboczne (", ["count"], ")"],
   "89dbdb4e59a009c0": [
     {
       "i": 1,
@@ -12240,6 +12256,7 @@
     },
     " zakończone niepowodzeniem"
   ],
+  "fac14659a6b654ab": "Usuń czat poboczny",
   "075398ac562d74b0": "Rozłącz sesję agenta",
   "dc702d4d869058ac": ["Nie udało się dodać ", ["name"]],
   "e1aa7836151aae97": ["Repozytorium ", ["name"]],

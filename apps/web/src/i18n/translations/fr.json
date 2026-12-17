@@ -11295,18 +11295,32 @@
   "2f1833ad03b2c8e2": "Agents précédents",
   "a5e8accd9ab1ecdd": "Impossible de fusionner en retour",
   "23d9cb78e50a71b5": "Impossible de déconnecter la session de l’agent",
+  "c1098007440c208c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Supprimer ", ["count"], " discussion secondaire terminée ?"],
+        "other": ["Supprimer ", ["count"], " discussions secondaires terminées ?"]
+      }
+    ]
+  ],
+  "23be96f0f3c19ddf": "Cela efface définitivement leur historique de conversation.",
+  "e0eacea09ce85ac9": "Impossible de supprimer les discussions secondaires terminées",
   "7816664d19416de2": ["Fusionner dans ", ["parentTitle"]],
   "4573882893fc6858": "Fusionner dans la conversation source",
   "7de8abc5df9004cc": "Terminez une exécution dans ce fork avant de le fusionner en retour",
   "3e43ba38dc317506": ["Fusionner cette conversation dans ", ["parentTitle"]],
   "74a75caba8d196d3": "Fusionner cette conversation dans sa source",
   "70072b424c800470": ["Arrêter le sous-agent ", ["threadTitle"]],
+  "a4133b15922fd1b5": ["Supprimer la discussion secondaire ", ["threadTitle"]],
   "010274c4de338057": ["Lignée · ", ["runningCount"], " en cours"],
   "205aebd39280171b": "Lignée",
   "06dea1c0b1c820eb": "Ouvrir les sous-agents dans le panneau",
   "e9cc11706d0f04d4": "Plus d’actions sur le fil",
   "e570baebc968676c": ["Discussions annexes · ", ["runningSideChats"], " en cours"],
   "f3867dc4375508d8": "Discussions annexes",
+  "f9885b94c43049b8": ["Supprimer les discussions secondaires terminées (", ["count"], ")"],
   "89dbdb4e59a009c0": [
     "Échec de ",
     {
@@ -11314,6 +11328,7 @@
       "v": "v"
     }
   ],
+  "fac14659a6b654ab": "Supprimer la discussion secondaire",
   "075398ac562d74b0": "Déconnecter la session de l’agent",
   "dc702d4d869058ac": ["Impossible d’ajouter ", ["name"]],
   "e1aa7836151aae97": ["Dépôt ", ["name"]],
