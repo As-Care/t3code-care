@@ -8618,6 +8618,8 @@
     ["version"],
     " misslyckades. Klicka för att försöka igen."
   ],
+  "508489b1f37a83d5": "Uppdatering tillgänglig. Klicka för att visa versionen.",
+  "b3601c64af95c562": ["Uppdatering ", ["version"], " tillgänglig. Klicka för att visa versionen."],
   "2e6c772c4d4be938": "En uppdatering är redo att laddas ned",
   "0e1c64e5095b181a": ["Uppdateringen ", ["version"], " är redo att laddas ned"],
   "c45575c537bfaa12": ["Laddar ned uppdatering (", ["percent"], " %)"],
@@ -8642,6 +8644,7 @@
     "-versioner. Granska uppdateringsspåret i Inställningar för att slutföra bytet."
   ],
   "da7dbb06eb0521bc": "Uppdaterad",
+  "bc180ba81f137d59": "Uppdatering tillgänglig",
   "1d45e88138b4a837": "Uppdatering redo att laddas ned",
   "f44a122983fb1952": "Uppdatering redo att installeras",
   "3ac5c5f3a546423a": [
@@ -16814,7 +16817,6 @@
   "7435b85fbb6eabfe": ["Laddar ned uppdateringen ", ["version"]],
   "ebe3d7c09c1fc470": ["Uppdateringen ", ["version"], " har laddats ned"],
   "44493efcb69fb407": ["Uppdateringen ", ["version"], " är tillgänglig"],
-  "bc180ba81f137d59": "Uppdatering tillgänglig",
   "9cbd84a5ede57a8d": "SSH-värd eller alias krävs.",
   "f3e39020b6a86231": "SSH-porten måste vara mellan 1 och 65535.",
   "55db22de95835682": "Ange en backend-värd.",
@@ -19563,9 +19565,11 @@
   "922783a6b2755f58": "Installationen misslyckades.",
   "3ef224a6d1edb064": "Kunde inte söka efter uppdateringar",
   "3bd99f4244a51051": "Sökningen efter uppdateringar misslyckades.",
+  "0370c533ed997ac4": "Visa version",
   "a2574f8f3909bcee": "Ladda ned",
   "4785cb44c3a35f8c": "Uppdaterad",
   "93a0de7f3ff8287b": "Sök efter uppdateringar",
+  "9b6270295aed9be3": ["Version ", ["version"], " är tillgänglig."],
   "68898ceffcc969e0": "Uppdatering tillgänglig.",
   "074d225fd9ccdd66": "Programmets aktuella version.",
   "57c78e9c8d07f649": [
@@ -19774,6 +19778,7 @@
   "3f03f3e80b3c8c28": "Hur vi hanterar dina data, inklusive de pseudonyma produktanvändningsdata som T3 Code samlar in.",
   "839480a750be0623": ["Hur vi hanterar dina data. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Meddelanden för beroenden, resurser och valfria verktyg som T3 Code använder.",
+  "ffbb5cb08ce0edc2": "Ladda ner installationsfil",
   "e39a57514be028e9": "Granska",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -22195,6 +22200,7 @@
       "v": "v"
     }
   ],
+  "c3ccd0d30e99e3f6": "Visa version",
   "bd552766bcbbe3b3": "Skrivbordsapp",
   "d34613bf880c6c24": "Inget att uppdatera",
   "9f1635a2f4fa4dad": [

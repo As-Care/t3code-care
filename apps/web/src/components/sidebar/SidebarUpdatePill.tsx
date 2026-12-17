@@ -3,10 +3,12 @@ import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
+import * as Schema from "effect/Schema";
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { m } from "../../i18n/messages";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
@@ -25,6 +27,7 @@ import {
   getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
+  isExternalDesktopUpdate,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
   shouldToastDesktopUpdateActionResult,
@@ -57,11 +60,15 @@ type SidebarUpdatePopoverChangeDetails = Parameters<
 >[1];
 type SidebarUpdatePopoverHandle = ReturnType<typeof PopoverCreateHandle>;
 
+const DISMISSED_UPDATE_VERSION_KEY = "t3code:dismissed-update-version:v1";
+
 function shouldUseSidebarUpdateReleaseNotesPopover(
   showUpdateDetails: boolean,
   state: DesktopUpdateState | null,
 ): boolean {
-  return showUpdateDetails && (state?.releaseNotes.length ?? 0) > 0;
+  return (
+    showUpdateDetails && ((state?.releaseNotes.length ?? 0) > 0 || isExternalDesktopUpdate(state))
+  );
 }
 
 function handleSidebarUpdateReleaseNotesPopoverOpenChange(
@@ -236,10 +243,23 @@ function SidebarUpdateControl() {
     }
   }
 
-  const action = state ? resolveDesktopUpdateButtonAction(state) : "none";
+  const [dismissedVersion, setDismissedVersion] = useLocalStorage(
+    DISMISSED_UPDATE_VERSION_KEY,
+    "",
+    Schema.String,
+  );
+  const isExternalUpdate = isExternalDesktopUpdate(state);
+  const isDismissedExternalUpdate =
+    isExternalUpdate &&
+    state?.availableVersion != null &&
+    state.availableVersion === dismissedVersion;
+  const rawAction = state ? resolveDesktopUpdateButtonAction(state) : "none";
+  const action = isDismissedExternalUpdate ? "none" : rawAction;
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
-    state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
+    state && action !== "none" && !isExternalUpdate
+      ? getDesktopUpdateDownloadedVersion(state)
+      : null;
   const everything = useUpdateEverything(localUpdateVersion, undefined, isConfirmingEverything);
   const checkProviderUpdates = useCheckProviderUpdates();
   const runsEverything = everything.hasUpdates && !isDownloading;
@@ -320,7 +340,7 @@ function SidebarUpdateControl() {
     setIsActionPending(true);
 
     if (action === "download") {
-      void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
+      void downloadLocalUpdate(bridge, { notifyDownloaded: !isExternalUpdate }).finally(() =>
         setIsActionPending(false),
       );
       return;
@@ -352,6 +372,9 @@ function SidebarUpdateControl() {
       return;
     }
 
+    if (dismissedVersion) {
+      setDismissedVersion("");
+    }
     if (!prefersReducedMotion) {
       setIsCheckAnimationLatched(true);
       setCheckAnimationKey((key) => key + 1);
@@ -609,7 +632,18 @@ function SidebarUpdateControl() {
                 side="top"
                 tooltipStyle
               >
-                <SidebarUpdateReleaseNotes shell={window.desktopBridge} state={state} />
+                <SidebarUpdateReleaseNotes
+                  shell={window.desktopBridge}
+                  state={state}
+                  {...(isExternalUpdate && state.availableVersion
+                    ? {
+                        onDismiss: () => {
+                          setDismissedVersion(state.availableVersion!);
+                          setReleaseNotesOpen(false);
+                        },
+                      }
+                    : {})}
+                />
               </PopoverPopup>
             ) : null}
           </Popover>

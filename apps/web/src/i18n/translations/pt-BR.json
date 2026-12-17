@@ -8708,6 +8708,8 @@
     " não foi aplicada. Clique para tentar novamente."
   ],
   "5bfbd8914c1139f8": ["Falha ao baixar ", ["version"], ". Clique para tentar novamente."],
+  "508489b1f37a83d5": "Atualização disponível. Clique para ver a versão.",
+  "b3601c64af95c562": ["Atualização ", ["version"], " disponível. Clique para ver a versão."],
   "2e6c772c4d4be938": "Atualização disponível para baixar",
   "0e1c64e5095b181a": ["Atualização ", ["version"], " pronta para baixar"],
   "c45575c537bfaa12": ["Baixando atualização (", ["percent"], "%)"],
@@ -8724,6 +8726,7 @@
     ". Revise o canal de atualização em Configurações para concluir a troca."
   ],
   "da7dbb06eb0521bc": "Atualizado",
+  "bc180ba81f137d59": "Atualização disponível",
   "1d45e88138b4a837": "Atualização pronta para baixar",
   "f44a122983fb1952": "Atualização pronta para instalar",
   "3ac5c5f3a546423a": [
@@ -16928,7 +16931,6 @@
   "7435b85fbb6eabfe": ["Baixando a atualização ", ["version"]],
   "ebe3d7c09c1fc470": ["Atualização ", ["version"], " baixada"],
   "44493efcb69fb407": ["Atualização ", ["version"], " disponível"],
-  "bc180ba81f137d59": "Atualização disponível",
   "9cbd84a5ede57a8d": "O host ou alias SSH é obrigatório.",
   "f3e39020b6a86231": "A porta SSH precisa estar entre 1 e 65535.",
   "55db22de95835682": "Informe o host do backend.",
@@ -19698,9 +19700,11 @@
   "922783a6b2755f58": "A instalação falhou.",
   "3ef224a6d1edb064": "Não foi possível verificar atualizações",
   "3bd99f4244a51051": "A verificação de atualizações falhou.",
+  "0370c533ed997ac4": "Ver versão",
   "a2574f8f3909bcee": "Baixar",
   "4785cb44c3a35f8c": "Atualizado",
   "93a0de7f3ff8287b": "Verificar atualizações",
+  "9b6270295aed9be3": ["A versão ", ["version"], " está disponível."],
   "68898ceffcc969e0": "Atualização disponível.",
   "074d225fd9ccdd66": "Versão atual do aplicativo.",
   "57c78e9c8d07f649": [
@@ -19909,6 +19913,7 @@
   "3f03f3e80b3c8c28": "Como tratamos seus dados, incluindo os dados de uso do produto pseudonimizados que o T3 Code coleta.",
   "839480a750be0623": ["Como tratamos seus dados. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Avisos de dependências, recursos e ferramentas opcionais usados pelo T3 Code.",
+  "ffbb5cb08ce0edc2": "Baixar instalador",
   "e39a57514be028e9": "Revisar",
   "7c0512387c3a42ea": "Estável",
   "3476687eaa175b32": "Nightly",
@@ -22327,6 +22332,7 @@
       "v": "v"
     }
   ],
+  "c3ccd0d30e99e3f6": "Ver versão",
   "bd552766bcbbe3b3": "App desktop",
   "d34613bf880c6c24": "Nada para atualizar",
   "9f1635a2f4fa4dad": [

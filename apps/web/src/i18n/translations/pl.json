@@ -9581,6 +9581,12 @@
     " nie została zastosowana. Kliknij, aby ponowić."
   ],
   "5bfbd8914c1139f8": ["Pobieranie ", ["version"], " nie powiodło się. Kliknij, aby ponowić."],
+  "508489b1f37a83d5": "Dostępna jest aktualizacja. Kliknij, aby zobaczyć wydanie.",
+  "b3601c64af95c562": [
+    "Aktualizacja ",
+    ["version"],
+    " jest dostępna. Kliknij, aby zobaczyć wydanie."
+  ],
   "2e6c772c4d4be938": "Dostępna aktualizacja gotowa do pobrania",
   "0e1c64e5095b181a": ["Aktualizacja ", ["version"], " gotowa do pobrania"],
   "c45575c537bfaa12": ["Pobieranie aktualizacji (", ["percent"], "%)"],
@@ -9601,6 +9607,7 @@
     ". Sprawdź tor aktualizacji w Ustawieniach, aby zakończyć przełączanie."
   ],
   "da7dbb06eb0521bc": "Aktualne",
+  "bc180ba81f137d59": "Dostępna aktualizacja",
   "1d45e88138b4a837": "Aktualizacja gotowa do pobrania",
   "f44a122983fb1952": "Aktualizacja gotowa do instalacji",
   "3ac5c5f3a546423a": [
@@ -18280,7 +18287,6 @@
   "7435b85fbb6eabfe": ["Pobieranie aktualizacji ", ["version"]],
   "ebe3d7c09c1fc470": ["Pobrano aktualizację ", ["version"]],
   "44493efcb69fb407": ["Dostępna aktualizacja ", ["version"]],
-  "bc180ba81f137d59": "Dostępna aktualizacja",
   "9cbd84a5ede57a8d": "Wymagany jest host SSH lub alias.",
   "f3e39020b6a86231": "Port SSH musi mieścić się w zakresie od 1 do 65535.",
   "55db22de95835682": "Podaj host backendu.",
@@ -21120,9 +21126,11 @@
   "922783a6b2755f58": "Instalacja nie powiodła się.",
   "3ef224a6d1edb064": "Nie udało się sprawdzić aktualizacji",
   "3bd99f4244a51051": "Sprawdzenie aktualizacji nie powiodło się.",
+  "0370c533ed997ac4": "Zobacz wydanie",
   "a2574f8f3909bcee": "Pobierz",
   "4785cb44c3a35f8c": "Aktualne",
   "93a0de7f3ff8287b": "Sprawdź aktualizacje",
+  "9b6270295aed9be3": ["Wersja ", ["version"], " jest dostępna."],
   "68898ceffcc969e0": "Dostępna aktualizacja.",
   "074d225fd9ccdd66": "Bieżąca wersja aplikacji.",
   "57c78e9c8d07f649": [
@@ -21333,6 +21341,7 @@
   "3f03f3e80b3c8c28": "Jak postępujemy z Twoimi danymi, w tym z pseudonimowymi danymi o użytkowaniu produktu, które zbiera T3 Code.",
   "839480a750be0623": ["Jak przetwarzamy Twoje dane. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Uwagi o zależnościach, zasobach i opcjonalnych narzędziach używanych przez T3 Code.",
+  "ffbb5cb08ce0edc2": "Pobierz instalator",
   "e39a57514be028e9": "Przegląd",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -23898,6 +23907,7 @@
       "v": "v"
     }
   ],
+  "c3ccd0d30e99e3f6": "Zobacz wydanie",
   "bd552766bcbbe3b3": "Aplikacja desktopowa",
   "d34613bf880c6c24": "Nic do zaktualizowania",
   "9f1635a2f4fa4dad": [

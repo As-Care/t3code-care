@@ -68,6 +68,8 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
       TAG: ${{ needs.check.outputs.tag }}
+      T3CODE_CARE_VERSION: ${{ needs.check.outputs.tag }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: As-Care/t3code-care
       T3CODE_MACOS_LOCAL_SIGN_IDENTITY: EE36BB695F3485DA75DCFAE2B93C26D652D86774
     steps:
       - *checkout
@@ -193,6 +195,8 @@ jobs:
     env:
       VERSION: ${{ needs.check.outputs.version }}
       TAG: ${{ needs.check.outputs.tag }}
+      T3CODE_CARE_VERSION: ${{ needs.check.outputs.tag }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: As-Care/t3code-care
     steps:
       - run: git config --global core.longpaths true
       - *checkout

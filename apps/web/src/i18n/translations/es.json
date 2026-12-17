@@ -8684,6 +8684,8 @@
     ". Haz clic para reintentarlo."
   ],
   "5bfbd8914c1139f8": ["Falló la descarga de ", ["version"], ". Haz clic para reintentarlo."],
+  "508489b1f37a83d5": "Actualización disponible. Haz clic para ver la versión.",
+  "b3601c64af95c562": ["Actualización ", ["version"], " disponible. Haz clic para ver la versión."],
   "2e6c772c4d4be938": "Actualización disponible lista para descargar",
   "0e1c64e5095b181a": ["Actualización ", ["version"], " lista para descargar"],
   "c45575c537bfaa12": ["Descargando actualización (", ["percent"], " %)"],
@@ -8704,6 +8706,7 @@
     ". Revisa el canal de actualizaciones en Ajustes para terminar el cambio."
   ],
   "da7dbb06eb0521bc": "Actualizado",
+  "bc180ba81f137d59": "Actualización disponible",
   "1d45e88138b4a837": "Actualización lista para descargar",
   "f44a122983fb1952": "Actualización lista para instalar",
   "3ac5c5f3a546423a": [
@@ -16897,7 +16900,6 @@
   "7435b85fbb6eabfe": ["Descargando la actualización ", ["version"]],
   "ebe3d7c09c1fc470": ["Actualización ", ["version"], " descargada"],
   "44493efcb69fb407": ["Actualización ", ["version"], " disponible"],
-  "bc180ba81f137d59": "Actualización disponible",
   "9cbd84a5ede57a8d": "El host o alias SSH es obligatorio.",
   "f3e39020b6a86231": "El puerto SSH debe estar entre 1 y 65535.",
   "55db22de95835682": "Introduce un host de backend.",
@@ -19680,9 +19682,11 @@
   "922783a6b2755f58": "Falló la instalación.",
   "3ef224a6d1edb064": "No se pudo buscar actualizaciones",
   "3bd99f4244a51051": "Falló la búsqueda de actualizaciones.",
+  "0370c533ed997ac4": "Ver versión",
   "a2574f8f3909bcee": "Descargar",
   "4785cb44c3a35f8c": "Actualizado",
   "93a0de7f3ff8287b": "Buscar actualizaciones",
+  "9b6270295aed9be3": ["La versión ", ["version"], " está disponible."],
   "68898ceffcc969e0": "Actualización disponible.",
   "074d225fd9ccdd66": "Versión actual de la aplicación.",
   "57c78e9c8d07f649": [
@@ -19891,6 +19895,7 @@
   "3f03f3e80b3c8c28": "Cómo tratamos tus datos, incluidos los datos de uso del producto seudonimizados que recopila T3 Code.",
   "839480a750be0623": ["Cómo tratamos tus datos. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Avisos de las dependencias, recursos y herramientas opcionales que usa T3 Code.",
+  "ffbb5cb08ce0edc2": "Descargar instalador",
   "e39a57514be028e9": "Revisar",
   "7c0512387c3a42ea": "Estable",
   "3476687eaa175b32": "Nightly",
@@ -22307,6 +22312,7 @@
       "v": "v"
     }
   ],
+  "c3ccd0d30e99e3f6": "Ver versión",
   "bd552766bcbbe3b3": "App de escritorio",
   "d34613bf880c6c24": "Nada que actualizar",
   "9f1635a2f4fa4dad": [

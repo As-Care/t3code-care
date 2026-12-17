@@ -1,12 +1,13 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { ExternalLinkIcon } from "lucide-react";
+import { DownloadIcon, ExternalLinkIcon } from "lucide-react";
 
 import {
   getDesktopUpdateCardTitle,
   getDesktopUpdateDownloadedVersion,
-  getDesktopUpdateReleaseHistoryUrl,
-  getDesktopUpdateReleaseUrl,
+  getDesktopUpdateReleaseHistoryUrlForState,
+  getDesktopUpdateReleaseUrlForState,
+  isExternalDesktopUpdate,
 } from "../desktopUpdate.logic";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
@@ -62,9 +63,11 @@ function ReleaseLink({
 export function SidebarUpdateReleaseNotes({
   shell,
   state,
+  onDismiss,
 }: {
   readonly shell: DesktopUpdateShell | undefined;
   readonly state: DesktopUpdateState;
+  readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -72,6 +75,7 @@ export function SidebarUpdateReleaseNotes({
   const releasedAt = state.releaseNotes.find(
     (releaseNote) => releaseNote.version === version,
   )?.releasedAt;
+  const isExternal = isExternalDesktopUpdate(state);
 
   return (
     <div className="flex max-h-[calc(var(--available-height)-0.5rem)] min-h-0 w-fit max-w-[min(24rem,calc(100vw-2rem))] flex-col text-left text-pretty">
@@ -85,7 +89,7 @@ export function SidebarUpdateReleaseNotes({
       </div>
       <div className="min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1 pt-3 pb-1">
         {state.releaseNotes.map((releaseNote, index) => {
-          const releaseUrl = getDesktopUpdateReleaseUrl(releaseNote.version);
+          const releaseUrl = getDesktopUpdateReleaseUrlForState(state, releaseNote.version);
           const omittedItemCount = Math.max(0, releaseNote.totalItems - releaseNote.items.length);
           const linkLabel =
             releaseNote.stats ??
@@ -156,7 +160,10 @@ export function SidebarUpdateReleaseNotes({
         })}
         {state.omittedReleaseCount > 0 ? (
           <div className="mt-3">
-            <ReleaseLink releaseUrl={getDesktopUpdateReleaseHistoryUrl()} shell={shell}>
+            <ReleaseLink
+              releaseUrl={getDesktopUpdateReleaseHistoryUrlForState(state)}
+              shell={shell}
+            >
               {gt`${plural(
                 { count: state.omittedReleaseCount },
                 {
@@ -168,6 +175,37 @@ export function SidebarUpdateReleaseNotes({
           </div>
         ) : null}
       </div>
+      {isExternal && state.releaseUrl ? (
+        <div className="mt-2 flex shrink-0 flex-wrap items-center gap-1.5 border-t border-border/60 px-1 pt-2">
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background transition-opacity hover:opacity-90"
+            onClick={() => void openDesktopUpdateReleaseNotes(shell, state.releaseUrl!)}
+          >
+            <ExternalLinkIcon aria-hidden className="size-3 shrink-0" />
+            <T>View Release</T>
+          </button>
+          {state.downloadUrl ? (
+            <button
+              type="button"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+              onClick={() => void openDesktopUpdateReleaseNotes(shell, state.downloadUrl!)}
+            >
+              <DownloadIcon aria-hidden className="size-3 shrink-0" />
+              <T>Download Installer</T>
+            </button>
+          ) : null}
+          {onDismiss ? (
+            <button
+              type="button"
+              className="ml-auto cursor-pointer rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              onClick={onDismiss}
+            >
+              <T>Dismiss</T>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

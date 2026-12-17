@@ -89,4 +89,16 @@ describe("desktop update button state", () => {
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
   });
+
+  it("formats tooltips and card titles for external Care release updates", () => {
+    const state: DesktopUpdateState = {
+      ...baseState,
+      status: "available",
+      currentVersion: "0.1.16-care.4",
+      availableVersion: "0.1.16-care.5",
+      releaseUrl: "https://github.com/As-Care/t3code-care/releases/tag/v0.1.16-care.5",
+    };
+    expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
+    expect(getDesktopUpdateButtonTooltip(state)).toContain("Click to view release");
+  });
 });

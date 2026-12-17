@@ -1,4 +1,6 @@
 import "vite-plus/test/config";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Build config resolves the Care tag before an Effect runtime exists.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 
 import type { DesktopBridge } from "@t3tools/contracts";
@@ -29,9 +31,46 @@ const connectConfig: DesktopBridge["connectConfig"] =
   clerkPublishableKey && clerkJwtTemplate && relayUrl
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
     : null;
+const CARE_VERSION_TAG_PATTERN = /^v?\d+\.\d+\.\d+-care\.\d+$/u;
+
+function resolveCareBuildVersion(): string {
+  for (const candidate of [
+    process.env.T3CODE_CARE_VERSION,
+    process.env.TAG,
+    process.env.APP_VERSION,
+  ]) {
+    const trimmed = candidate?.trim() ?? "";
+    if (CARE_VERSION_TAG_PATTERN.test(trimmed)) {
+      return trimmed.replace(/^v/u, "");
+    }
+  }
+  try {
+    const tag = NodeChildProcess.execFileSync(
+      "git",
+      ["describe", "--tags", "--abbrev=0", "--match", "v*.*.*-care.*"],
+      {
+        cwd: `${import.meta.dirname}/../..`,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    ).trim();
+    if (CARE_VERSION_TAG_PATTERN.test(tag)) {
+      return tag.replace(/^v/u, "");
+    }
+  } catch {
+    // Non-git build environments fall back to app.getVersion().
+  }
+  return "";
+}
+
+const careBuildVersion = resolveCareBuildVersion();
+const careUpdateRepository =
+  process.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() || "As-Care/t3code-care";
 const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
+  __T3CODE_BUILD_CARE_VERSION__: JSON.stringify(careBuildVersion),
+  __T3CODE_BUILD_CARE_UPDATE_REPOSITORY__: JSON.stringify(careUpdateRepository),
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;

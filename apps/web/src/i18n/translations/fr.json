@@ -8727,6 +8727,8 @@
     " ne s’est pas appliquée. Cliquez pour réessayer."
   ],
   "5bfbd8914c1139f8": ["Échec du téléchargement de ", ["version"], ". Cliquez pour réessayer."],
+  "508489b1f37a83d5": "Mise à jour disponible. Cliquez pour voir la version.",
+  "b3601c64af95c562": ["Mise à jour ", ["version"], " disponible. Cliquez pour voir la version."],
   "2e6c772c4d4be938": "Mise à jour disponible, prête à être téléchargée",
   "0e1c64e5095b181a": ["Mise à jour ", ["version"], " prête à être téléchargée"],
   "c45575c537bfaa12": ["Téléchargement de la mise à jour (", ["percent"], " %)"],
@@ -8747,6 +8749,7 @@
     ". Vérifiez le canal de mise à jour dans les Réglages pour terminer le changement."
   ],
   "da7dbb06eb0521bc": "À jour",
+  "bc180ba81f137d59": "Mise à jour disponible",
   "1d45e88138b4a837": "Mise à jour prête à être téléchargée",
   "f44a122983fb1952": "Mise à jour prête à être installée",
   "3ac5c5f3a546423a": [
@@ -16977,7 +16980,6 @@
   "7435b85fbb6eabfe": ["Téléchargement de la mise à jour ", ["version"]],
   "ebe3d7c09c1fc470": ["Mise à jour ", ["version"], " téléchargée"],
   "44493efcb69fb407": ["Mise à jour ", ["version"], " disponible"],
-  "bc180ba81f137d59": "Mise à jour disponible",
   "9cbd84a5ede57a8d": "L’hôte ou l’alias SSH est obligatoire.",
   "f3e39020b6a86231": "Le port SSH doit être compris entre 1 et 65535.",
   "55db22de95835682": "Saisissez un hôte de backend.",
@@ -19776,9 +19778,11 @@
   "922783a6b2755f58": "L’installation a échoué.",
   "3ef224a6d1edb064": "Impossible de rechercher des mises à jour",
   "3bd99f4244a51051": "La recherche de mises à jour a échoué.",
+  "0370c533ed997ac4": "Voir la version",
   "a2574f8f3909bcee": "Télécharger",
   "4785cb44c3a35f8c": "À jour",
   "93a0de7f3ff8287b": "Rechercher des mises à jour",
+  "9b6270295aed9be3": ["La version ", ["version"], " est disponible."],
   "68898ceffcc969e0": "Mise à jour disponible.",
   "074d225fd9ccdd66": "Version actuelle de l’application.",
   "57c78e9c8d07f649": [
@@ -19987,6 +19991,7 @@
   "3f03f3e80b3c8c28": "Comment nous traitons vos données, y compris les données d’utilisation du produit pseudonymisées collectées par T3 Code.",
   "839480a750be0623": ["Comment nous traitons vos données. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par T3 Code.",
+  "ffbb5cb08ce0edc2": "Télécharger l’installateur",
   "e39a57514be028e9": "Consulter",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -22423,6 +22428,7 @@
       "v": "v"
     }
   ],
+  "c3ccd0d30e99e3f6": "Voir la version",
   "bd552766bcbbe3b3": "App de bureau",
   "d34613bf880c6c24": "Rien à mettre à jour",
   "9f1635a2f4fa4dad": [

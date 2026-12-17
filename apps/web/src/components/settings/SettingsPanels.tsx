@@ -49,7 +49,9 @@ import {
   getDesktopUpdateDisabledReason,
   getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
+  isCareDesktopVersion,
   isDesktopUpdateButtonDisabled,
+  isExternalDesktopUpdate,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -210,8 +212,12 @@ function AboutVersionSection() {
   const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
+  const isExternalUpdate = isExternalDesktopUpdate(updateState);
+  const isCareBuild = isExternalUpdate || isCareDesktopVersion(updateState?.currentVersion);
   const appOffTrack =
-    updateState?.enabled !== false && desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
+    !isCareBuild &&
+    updateState?.enabled !== false &&
+    desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
   const unswitchedMachines =
     (appOffTrack ? 1 : 0) +
     environments.filter(
@@ -340,7 +346,10 @@ function AboutVersionSection() {
       ? !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
-  const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
+  const actionLabel: Record<string, string> = {
+    download: isExternalUpdate ? gt`View Release` : gt`Download`,
+    install: gt`Install`,
+  };
   const statusLabel: Record<string, string> = {
     checking: gt`Checking…`,
     downloading: gt`Downloading…`,
@@ -351,7 +360,9 @@ function AboutVersionSection() {
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? gt`Check for Updates`;
   const description =
     action === "download" || action === "install"
-      ? gt`Update available.`
+      ? updateState?.availableVersion && isExternalUpdate
+        ? gt`Version ${{ version: updateState.availableVersion }} is available.`
+        : gt`Update available.`
       : (disabledReason ?? gt`Current version of the application.`);
 
   return (
@@ -362,24 +373,35 @@ function AboutVersionSection() {
         description={description}
         managed={updatesDenial}
         control={
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={buttonDisabled || isUpdateActionPending}
-                  onClick={handleButtonClick}
-                >
-                  {buttonLabel}
-                </Button>
-              }
-            />
-            {buttonTooltip ? <TooltipPopup>{buttonTooltip}</TooltipPopup> : null}
-          </Tooltip>
+          <div className="flex items-center gap-1.5">
+            {isExternalUpdate && action === "download" && updateState?.downloadUrl ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void window.desktopBridge?.openExternal(updateState.downloadUrl!)}
+              >
+                <T>Download Installer</T>
+              </Button>
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={buttonDisabled || isUpdateActionPending}
+                    onClick={handleButtonClick}
+                  >
+                    {buttonLabel}
+                  </Button>
+                }
+              />
+              {buttonTooltip ? <TooltipPopup>{buttonTooltip}</TooltipPopup> : null}
+            </Tooltip>
+          </div>
         }
       />
-      {hasDesktopBridge ? (
+      {hasDesktopBridge && !isCareBuild ? (
         <SettingsRow
           {...setting("update-track")}
           description={

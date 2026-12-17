@@ -8731,6 +8731,8 @@
     ["version"],
     " fehlgeschlagen. Klicke, um es erneut zu versuchen."
   ],
+  "508489b1f37a83d5": "Update verfügbar. Klicken, um das Release anzuzeigen.",
+  "b3601c64af95c562": ["Update ", ["version"], " verfügbar. Klicken, um das Release anzuzeigen."],
   "2e6c772c4d4be938": "Update verfügbar und bereit zum Download",
   "0e1c64e5095b181a": ["Update ", ["version"], " bereit zum Download"],
   "c45575c537bfaa12": ["Update wird heruntergeladen (", ["percent"], " %)"],
@@ -8755,6 +8757,7 @@
     "-Releases. Prüfe den Update-Kanal in den Einstellungen, um den Wechsel abzuschließen."
   ],
   "da7dbb06eb0521bc": "Auf dem neuesten Stand",
+  "bc180ba81f137d59": "Update verfügbar",
   "1d45e88138b4a837": "Update bereit zum Herunterladen",
   "f44a122983fb1952": "Update bereit zum Installieren",
   "3ac5c5f3a546423a": [
@@ -16972,7 +16975,6 @@
   "7435b85fbb6eabfe": ["Update ", ["version"], " wird heruntergeladen"],
   "ebe3d7c09c1fc470": ["Update ", ["version"], " heruntergeladen"],
   "44493efcb69fb407": ["Update ", ["version"], " verfügbar"],
-  "bc180ba81f137d59": "Update verfügbar",
   "9cbd84a5ede57a8d": "SSH-Host oder Alias ist erforderlich.",
   "f3e39020b6a86231": "Der SSH-Port muss zwischen 1 und 65535 liegen.",
   "55db22de95835682": "Gib einen Backend-Host ein.",
@@ -19742,9 +19744,11 @@
   "922783a6b2755f58": "Installation fehlgeschlagen.",
   "3ef224a6d1edb064": "Es konnte nicht nach Updates gesucht werden",
   "3bd99f4244a51051": "Suche nach Updates fehlgeschlagen.",
+  "0370c533ed997ac4": "Release anzeigen",
   "a2574f8f3909bcee": "Herunterladen",
   "4785cb44c3a35f8c": "Aktuell",
   "93a0de7f3ff8287b": "Nach Updates suchen",
+  "9b6270295aed9be3": ["Version ", ["version"], " ist verfügbar."],
   "68898ceffcc969e0": "Update verfügbar.",
   "074d225fd9ccdd66": "Aktuelle Version der Anwendung.",
   "57c78e9c8d07f649": [
@@ -19953,6 +19957,7 @@
   "3f03f3e80b3c8c28": "Wie wir mit deinen Daten umgehen, einschließlich der pseudonymen Produktnutzungsdaten, die T3 Code erfasst.",
   "839480a750be0623": ["Wie wir mit deinen Daten umgehen. ", ["telemetryOff"]],
   "54519fa37a8ba2b2": "Hinweise zu Abhängigkeiten, Assets und optionalen Tools, die T3 Code verwendet.",
+  "ffbb5cb08ce0edc2": "Installer herunterladen",
   "e39a57514be028e9": "Review",
   "7c0512387c3a42ea": "Stable",
   "3476687eaa175b32": "Nightly",
@@ -22391,6 +22396,7 @@
       "v": "v"
     }
   ],
+  "c3ccd0d30e99e3f6": "Release anzeigen",
   "bd552766bcbbe3b3": "Desktop-App",
   "d34613bf880c6c24": "Nichts zu aktualisieren",
   "9f1635a2f4fa4dad": [

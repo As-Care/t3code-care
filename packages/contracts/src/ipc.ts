@@ -299,6 +299,10 @@ export interface DesktopUpdateState {
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
   trackMismatch?: { readonly buildChannel: DesktopUpdateChannel };
+  /** External release page URL when updates open in the browser instead of auto-installing. */
+  releaseUrl?: string;
+  /** Optional direct platform installer URL for external release updates. */
+  downloadUrl?: string;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -344,6 +348,8 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   notAppliedVersion: Schema.optionalKey(Schema.String),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
+  releaseUrl: Schema.optionalKey(Schema.String),
+  downloadUrl: Schema.optionalKey(Schema.String),
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({

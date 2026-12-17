@@ -36,18 +36,59 @@ export function getDesktopUpdateDownloadedVersion(state: DesktopUpdateState): st
   return state.downloadedVersion ?? state.availableVersion;
 }
 
+export function isExternalDesktopUpdate(state: DesktopUpdateState | null | undefined): boolean {
+  return typeof state?.releaseUrl === "string" && state.releaseUrl.length > 0;
+}
+
+export function isCareDesktopVersion(version: string | null | undefined): boolean {
+  return /-care\.\d+$/u.test((version ?? "").trim());
+}
+
+function repositoryFromReleaseUrl(releaseUrl: string | undefined): string | undefined {
+  if (!releaseUrl) return undefined;
+  try {
+    const url = new URL(releaseUrl);
+    if (url.hostname !== "github.com") return undefined;
+    const [owner, repo] = url.pathname.split("/").filter(Boolean);
+    if (isValidRepositorySegment(owner) && isValidRepositorySegment(repo)) {
+      return `${owner}/${repo}`;
+    }
+  } catch {
+    // Fall back to configured repository.
+  }
+  return undefined;
+}
+
 export function getDesktopUpdateReleaseUrl(
   version: string | null,
   repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
 ): string | null {
-  const normalizedVersion = version?.trim();
+  const normalizedVersion = version?.trim().replace(/^v/u, "");
   if (!normalizedVersion) return null;
   return `${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
+}
+
+export function getDesktopUpdateReleaseUrlForState(
+  state: DesktopUpdateState,
+  version: string | null,
+): string | null {
+  if (version && version === state.availableVersion && state.releaseUrl) {
+    return state.releaseUrl;
+  }
+  const repository =
+    repositoryFromReleaseUrl(state.releaseUrl) ?? import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY;
+  return getDesktopUpdateReleaseUrl(version, repository);
 }
 
 export function getDesktopUpdateReleaseHistoryUrl(
   repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
 ): string {
+  return desktopReleaseRepositoryUrl(repository);
+}
+
+export function getDesktopUpdateReleaseHistoryUrlForState(state: DesktopUpdateState): string {
+  const repository =
+    repositoryFromReleaseUrl(state.releaseUrl) ?? import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY;
   return desktopReleaseRepositoryUrl(repository);
 }
 
@@ -134,6 +175,13 @@ export function getDesktopUpdateButtonTooltip(
     );
   }
   if (state.status === "available") {
+    if (isExternalDesktopUpdate(state)) {
+      return state.availableVersion === null
+        ? resolve(msg("Update available. Click to view release."))
+        : resolve(
+            msg`Update ${{ version: state.availableVersion }} available. Click to view release.`,
+          );
+    }
     return state.availableVersion === null
       ? resolve(msg("Update available ready to download"))
       : resolve(msg`Update ${{ version: state.availableVersion }} ready to download`);
@@ -198,7 +246,11 @@ export function getDesktopUpdateCardTitle(
     state.errorContext === null &&
     state.notAppliedVersion !== getDesktopUpdateDownloadedVersion(state)
   ) {
-    if (state.status === "available") return resolve(msg("Update ready to download"));
+    if (state.status === "available") {
+      return isExternalDesktopUpdate(state)
+        ? resolve(msg("Update available"))
+        : resolve(msg("Update ready to download"));
+    }
     if (state.status === "downloaded") return resolve(msg("Update ready to install"));
   }
   return getDesktopUpdateButtonTooltip(state, resolve);

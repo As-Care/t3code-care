@@ -98,6 +98,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "available") {
+    const isExternalRelease = typeof updateState.releaseUrl === "string";
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("Update available")),
@@ -106,7 +107,12 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
           ? m(msg("A new version of T3 Code is available."))
           : m(msg`T3 Code ${{ version: updateState.availableVersion }} is available.`),
       detail: m(msg`You're running T3 Code ${{ version: updateState.currentVersion }}.`),
-      buttons: [m(msg({ context: "button, downloads an app update" })`Download`), m(msg("Later"))],
+      buttons: [
+        isExternalRelease
+          ? m(msg({ context: "button, opens the release page in a browser" })`View Release`)
+          : m(msg({ context: "button, downloads an app update" })`Download`),
+        m(msg("Later")),
+      ],
       defaultId: 0,
       cancelId: 1,
     });
