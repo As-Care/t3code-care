@@ -194,6 +194,41 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
         }
       }}
     >
+      {showFavorites ? (
+        <div className="shrink-0 p-1 pb-0">
+          <div className="relative w-full" data-model-picker-provider="favorites">
+            {props.selectedInstanceId === "favorites" ? (
+              <div
+                data-model-picker-selected-indicator="true"
+                className="pointer-events-none absolute right-0 top-1/2 z-10 h-5 w-0.75 -translate-y-1/2 rounded-full bg-primary forced-colors:bg-[Highlight]"
+              />
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Toolbar.Button
+                    className={RAIL_BUTTON_CLASS_NAME}
+                    onClick={() => props.onSelectInstance("favorites")}
+                    type="button"
+                    aria-label={m(msg("Favorites"))}
+                    aria-pressed={props.selectedInstanceId === "favorites"}
+                  >
+                    <StarIcon className="size-5 fill-current shrink-0" aria-hidden />
+                  </Toolbar.Button>
+                }
+              />
+              <TooltipPopup
+                side={PICKER_TOOLTIP_SIDE}
+                sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
+                align="center"
+              >
+                <T>Favorites</T>
+              </TooltipPopup>
+            </Tooltip>
+          </div>
+          <div className="mt-1 border-b border-border/70" aria-hidden="true" />
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div ref={sidebarContentRef} className="relative flex min-h-full flex-col gap-1 p-1">
           {selectedIndicatorTop !== null ? (
@@ -202,35 +237,6 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               className="pointer-events-none absolute right-1 z-10 h-5 w-0.75 rounded-full bg-primary transition-[top] duration-200 ease-out forced-colors:bg-[Highlight] motion-reduce:transition-none"
               style={{ top: selectedIndicatorTop }}
             />
-          ) : null}
-          {showFavorites ? (
-            <>
-              <div className="relative w-full" data-model-picker-provider="favorites">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Toolbar.Button
-                        className={RAIL_BUTTON_CLASS_NAME}
-                        onClick={() => props.onSelectInstance("favorites")}
-                        type="button"
-                        aria-label={m(msg("Favorites"))}
-                        aria-pressed={props.selectedInstanceId === "favorites"}
-                      >
-                        <StarIcon className="size-5 fill-current shrink-0" aria-hidden />
-                      </Toolbar.Button>
-                    }
-                  />
-                  <TooltipPopup
-                    side={PICKER_TOOLTIP_SIDE}
-                    sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
-                    align="center"
-                  >
-                    <T>Favorites</T>
-                  </TooltipPopup>
-                </Tooltip>
-              </div>
-              <div className="border-b border-border/70" aria-hidden="true" />
-            </>
           ) : null}
 
           {props.instanceEntries.map((entry) => (
