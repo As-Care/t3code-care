@@ -1,5 +1,6 @@
 import {
   QUOTA_COPY,
+  displayQuotaProtection,
   quotaTone,
   quotaThreshold,
   quotaWindowLabel,
@@ -87,13 +88,16 @@ export function protectionHint(
   m: ReturnType<typeof useMessages>,
   model?: string,
 ) {
-  const state = provider.quotaProtection;
+  const state = displayQuotaProtection(provider);
   if (!state) return m(QUOTA_COPY.unknown);
-  const tone = model === undefined ? quotaTone(state) : quotaModelTone(provider, model);
+  const displayProvider =
+    state === provider.quotaProtection ? provider : { ...provider, quotaProtection: state };
+  const tone = model === undefined ? quotaTone(state) : quotaModelTone(displayProvider, model);
   return [
     tone === "triggered" ? m(status[tone]) : [m(QUOTA_COPY.title), m(status[tone])].join(" · "),
     ...state.windows.flatMap((window) => {
-      if (model !== undefined && !quotaWindowMatchesModel(provider, window, model)) return [];
+      if (model !== undefined && !quotaWindowMatchesModel(displayProvider, window, model))
+        return [];
       const mark = protectionMark(state, window.id, m);
       return mark
         ? [

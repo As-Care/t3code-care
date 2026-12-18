@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   QUOTA_COPY,
+  displayQuotaProtection,
   quotaAccounts,
   quotaAccountName,
   quotaPolicyToSave,
@@ -169,6 +170,7 @@ function ProtectionSettings({
   review: () => void;
 }) {
   const { environmentId, state } = account;
+  const displayState = displayQuotaProtection(account.provider) ?? state;
   const gt = useGT();
   const m = useMessages();
   const now = Date.parse(useNowMinute() + ":00Z");
@@ -217,7 +219,7 @@ function ProtectionSettings({
           </label>
           <p className="pb-2 text-xs text-muted-foreground">{m(QUOTA_COPY.trigger)}</p>
           <div className="divide-y border-y">
-            {state.windows.map((window) => {
+            {displayState.windows.map((window) => {
               const rule = draft.windows.find((item) => item.id === window.id);
               if (!rule) return null;
               return (
@@ -602,9 +604,13 @@ function AccountDialog({
               <span className="flex items-center gap-2 pe-5">
                 <ProtectionIcon
                   tone={
-                    review && !selectedAccount.state.windows.length
-                      ? "unknown"
-                      : quotaTone(selectedAccount.state)
+                    review
+                      ? !selectedAccount.state.windows.length
+                        ? "unknown"
+                        : quotaTone(selectedAccount.state)
+                      : quotaTone(
+                          displayQuotaProtection(selectedAccount.provider) ?? selectedAccount.state,
+                        )
                   }
                   className="size-5"
                 />

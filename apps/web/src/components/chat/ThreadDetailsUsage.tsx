@@ -1,5 +1,6 @@
 import {
   QUOTA_COPY,
+  displayQuotaProtection,
   quotaModelTone,
   quotaTone,
 } from "@t3tools/client-runtime/state/quotaProtection";
@@ -135,7 +136,7 @@ export function ThreadDetailsUsage({
           resolved &&
           (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
             <InstanceRows
-              protection={hasProtection ? provider?.quotaProtection : undefined}
+              protection={hasProtection ? displayQuotaProtection(provider) : undefined}
               limits={resolved.limits}
               now={now}
               onOpenUsage={handleOpenAccountsQuota}

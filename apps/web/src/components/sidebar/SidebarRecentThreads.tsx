@@ -2,14 +2,19 @@ import { Link } from "@tanstack/react-router";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadOpenHistory } from "@t3tools/client-runtime/state/thread-search";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { BotIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { textDirection } from "../../textDirection";
-import { recentSidebarThreads } from "../Sidebar.logic";
+import { useUiStateStore } from "../../uiStateStore";
+import {
+  recentSidebarThreads,
+  resolveSidebarFolderDot,
+  resolveThreadLastVisitedAt,
+} from "../Sidebar.logic";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
@@ -19,6 +24,20 @@ import {
 } from "./SidebarThreadRow";
 
 const noProviders = new Map<string, SidebarProviderEntry>();
+
+const RECENT_DOT_CLASS_NAME = {
+  attention: "bg-warning",
+  failed: "bg-error",
+  unread: "bg-success",
+  working: "bg-info",
+} as const;
+
+const RECENT_DOT_LABEL = {
+  attention: msg({ context: "project folder status, read after its name" })`, needs you`,
+  failed: msg({ context: "project folder status, read after its name" })`, failed`,
+  unread: msg({ context: "project folder status, read after its name" })`, done`,
+  working: msg({ context: "project folder status, read after its name" })`, working`,
+} as const;
 
 export function SidebarRecentThreads(props: {
   threads: readonly EnvironmentThreadShell[];
@@ -30,6 +49,8 @@ export function SidebarRecentThreads(props: {
   onOpen: (thread: EnvironmentThreadShell) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const [expanded, setExpanded] = useLocalStorage(
     "t3code:sidebar:recent-expanded",
     true,
@@ -43,6 +64,17 @@ export function SidebarRecentThreads(props: {
     opens,
   );
   if (!recent.length) return null;
+  const collapsedDot = !expanded
+    ? resolveSidebarFolderDot(
+        recent.map(({ thread, key }) => ({
+          ...thread,
+          lastVisitedAt: resolveThreadLastVisitedAt(
+            thread.lastVisitedAt,
+            localLastVisitedAtById[key],
+          ),
+        })),
+      )
+    : null;
   return (
     <section
       data-thread-selection-safe
@@ -53,7 +85,22 @@ export function SidebarRecentThreads(props: {
           data-testid="sidebar-recent-toggle"
           expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
-          accessory={<span className="font-normal tabular-nums">{recent.length}</span>}
+          accessory={
+            <span className="inline-flex items-center gap-1.5 font-normal tabular-nums">
+              {collapsedDot ? (
+                <span
+                  data-testid={`sidebar-recent-section-dot-${collapsedDot}`}
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    RECENT_DOT_CLASS_NAME[collapsedDot],
+                  )}
+                >
+                  <span className="sr-only">{m(RECENT_DOT_LABEL[collapsedDot])}</span>
+                </span>
+              ) : null}
+              <span>{recent.length}</span>
+            </span>
+          }
         >
           {gt({ context: "sidebar section" })`Recent chats`}
         </CollapsibleSectionHeader>
@@ -64,6 +111,15 @@ export function SidebarRecentThreads(props: {
             const project =
               props.projectNames.get(`${thread.environmentId}:${thread.projectId}`) ??
               gt`No project`;
+            const dot = resolveSidebarFolderDot([
+              {
+                ...thread,
+                lastVisitedAt: resolveThreadLastVisitedAt(
+                  thread.lastVisitedAt,
+                  localLastVisitedAtById[key],
+                ),
+              },
+            ]);
             return (
               <li key={key} className="list-none">
                 <SharedTooltipTrigger
@@ -105,6 +161,14 @@ export function SidebarRecentThreads(props: {
                   <span className="min-w-0 flex-1 truncate" dir={textDirection(thread.title)}>
                     {thread.title}
                   </span>
+                  {dot ? (
+                    <span
+                      data-testid={`sidebar-recent-dot-${dot}`}
+                      className={cn("size-1.5 shrink-0 rounded-full", RECENT_DOT_CLASS_NAME[dot])}
+                    >
+                      <span className="sr-only">{m(RECENT_DOT_LABEL[dot])}</span>
+                    </span>
+                  ) : null}
                   <span className="shrink-0 text-xs font-normal text-sidebar-muted-foreground tabular-nums">
                     <RelativeTimeLabel timestamp={new Date(timestamp).toISOString()} />
                   </span>

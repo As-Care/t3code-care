@@ -6,7 +6,11 @@ import type {
   ServerProvider,
   ServerProviderUsageWindow,
 } from "@t3tools/contracts";
-import { QUOTA_COPY, quotaModelTone } from "@t3tools/client-runtime/state/quotaProtection";
+import {
+  QUOTA_COPY,
+  displayQuotaProtection,
+  quotaModelTone,
+} from "@t3tools/client-runtime/state/quotaProtection";
 import { quotaWindowMatchesModel, remainingPercent } from "@t3tools/shared/usageLimits";
 import { formatDuration, sub2ApiSummary } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
@@ -619,8 +623,12 @@ export const ComposerContextPrismPill = memo(function ComposerContextPrismPill(p
       : String(selectedInstanceId));
 
   const windowGroups = groupProviderWindows(activeProvider, gt`Quota`);
-  const protection = activeProvider?.quotaProtection;
-  const protectionTone = activeProvider ? quotaModelTone(activeProvider, selectedModel) : "off";
+  const protection = displayQuotaProtection(activeProvider);
+  const displayProvider =
+    activeProvider && protection && protection !== activeProvider.quotaProtection
+      ? { ...activeProvider, quotaProtection: protection }
+      : activeProvider;
+  const protectionTone = displayProvider ? quotaModelTone(displayProvider, selectedModel) : "off";
   const hint =
     activeProvider && protectionTone !== "off"
       ? protectionHint(activeProvider, m, selectedModel)

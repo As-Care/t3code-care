@@ -1,7 +1,11 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
-import { QUOTA_COPY, quotaTone } from "@t3tools/client-runtime/state/quotaProtection";
+import {
+  QUOTA_COPY,
+  displayQuotaProtection,
+  quotaTone,
+} from "@t3tools/client-runtime/state/quotaProtection";
 import { deriveThreadStructureRuntime } from "@t3tools/client-runtime/state/thread-execution";
 import { threadSupportsProviderHandoff } from "@t3tools/client-runtime/state/thread-workflows";
 import {
@@ -39,7 +43,7 @@ import {
 } from "lucide-react";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { memo, use, useState } from "react";
+import { memo, use, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
@@ -1410,7 +1414,7 @@ function AccountQuotaItem(props: {
   const gt = useGT();
   const m = useMessages();
   const { provider } = entry;
-  const protection = provider.quotaProtection;
+  const protection = displayQuotaProtection(provider);
   const canRefresh = useAtomValue(
     serverEnvironment.refreshProviders.permissionAtom(entry.environmentId),
   );
@@ -1967,6 +1971,19 @@ function AccountsQuotaOverview(props: {
     });
   };
 
+  const autoRefreshedStaleRef = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes stale protected quotas from the server when opening the overview
+  useEffect(() => {
+    if (autoRefreshedStaleRef.current || allEntries.length === 0) return;
+    autoRefreshedStaleRef.current = true;
+    for (const entry of allEntries) {
+      const protection = entry.provider.quotaProtection;
+      if (protection && quotaTone(protection) === "unknown" && canRefreshEntry(entry)) {
+        void triggerRefreshOne(entry);
+      }
+    }
+  });
+
   const activeEntryKey =
     activeTargetKey !== null && allEntries.some((entry) => entry.key === activeTargetKey)
       ? activeTargetKey
@@ -2388,14 +2405,16 @@ export const SidebarAccountsQuotaPopover = memo(function SidebarAccountsQuotaPop
           collisionAvoidance={{ side: "shift", align: "shift", fallbackAxisSide: "none" }}
           padding="none"
         >
-          <AccountsQuotaOverview
-            presentation="popover"
-            explicitTarget={null}
-            onClose={() => {
-              setOpen(false);
-              if (isMobile) setOpenMobile(false);
-            }}
-          />
+          {open ? (
+            <AccountsQuotaOverview
+              presentation="popover"
+              explicitTarget={null}
+              onClose={() => {
+                setOpen(false);
+                if (isMobile) setOpenMobile(false);
+              }}
+            />
+          ) : null}
         </PopoverPopup>
       </Popover>
     </SidebarMenuItem>

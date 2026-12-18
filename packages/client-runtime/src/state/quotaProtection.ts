@@ -72,6 +72,48 @@ export function quotaAccounts(
 
 export type QuotaTone = "off" | "active" | "near" | "triggered" | "unknown";
 
+/**
+ * Display-only fallback that keeps the last confirmed usage window percentage visible
+ * after the server's 5-minute protection freshness window expires. Enforcement stays strict.
+ */
+export function displayQuotaProtection(
+  provider: Pick<ServerProvider, "usageLimits" | "quotaProtection"> | undefined,
+): QuotaProtectionState | undefined {
+  const state = provider?.quotaProtection;
+  const limits = provider?.usageLimits;
+  if (!state || !limits || limits.unavailable) return state;
+  const probeFailedAtMs = limits.probeFailedAt ? Date.parse(limits.probeFailedAt) : Number.NaN;
+  const checkedAtMs = Date.parse(limits.checkedAt);
+  let changed = false;
+  const windows = state.windows.map((window) => {
+    if (window.remaining !== undefined) return window;
+    const cached = limits.windows.find((candidate) => candidate.id === window.id);
+    if (
+      !cached ||
+      cached.unconfirmed ||
+      !Number.isFinite(cached.usedPercent) ||
+      cached.usedPercent < 0 ||
+      cached.usedPercent > 100
+    ) {
+      return window;
+    }
+    const observedAtMs = cached.observedAt ? Date.parse(cached.observedAt) : checkedAtMs;
+    if (
+      Number.isFinite(probeFailedAtMs) &&
+      Number.isFinite(observedAtMs) &&
+      probeFailedAtMs >= observedAtMs
+    ) {
+      return window;
+    }
+    changed = true;
+    return {
+      ...window,
+      remaining: Number((100 - cached.usedPercent).toFixed(8)),
+    };
+  });
+  return changed ? { ...state, windows } : state;
+}
+
 export function quotaTone(state: QuotaProtectionState, windowId?: string): QuotaTone {
   if (!state.policy.enabled) return "off";
   let near = false;

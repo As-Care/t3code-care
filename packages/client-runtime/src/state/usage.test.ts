@@ -20,6 +20,7 @@ import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import type { EnvironmentPresentationWithProviders } from "./presentation.ts";
 import {
   createQuotaPanel,
+  displayQuotaProtection,
   quotaModelTone,
   quotaPolicyToSave,
   quotaRuleChange,
@@ -237,6 +238,36 @@ describe("quota protection", () => {
         "unmapped",
       ),
     ).toBe("off");
+  });
+
+  it("falls back to confirmed cached usage windows for display unless the latest probe failed", () => {
+    const staleProvider: ServerProvider = {
+      ...provider("a"),
+      usageLimits: {
+        checkedAt: "2026-10-25T00:00:00Z",
+        windows: [
+          {
+            id: "gemini-weekly",
+            kind: "weekly",
+            label: "Gemini · Weekly",
+            usedPercent: 25,
+          },
+        ],
+      },
+    };
+    const displayed = displayQuotaProtection(staleProvider);
+    expect(displayed && quotaTone(displayed, "gemini-weekly")).toBe("active");
+    expect(displayed?.windows.find((w) => w.id === "gemini-weekly")?.remaining).toBe(75);
+
+    const failedProvider: ServerProvider = {
+      ...staleProvider,
+      usageLimits: {
+        ...staleProvider.usageLimits!,
+        probeFailedAt: "2026-10-25T00:05:00Z",
+      },
+    };
+    const failedDisplayed = displayQuotaProtection(failedProvider);
+    expect(failedDisplayed && quotaTone(failedDisplayed, "gemini-weekly")).toBe("unknown");
   });
 
   it("does not send an empty threshold or overwrite a newly discovered pool with a stale draft", () => {
