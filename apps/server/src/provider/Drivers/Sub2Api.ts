@@ -16,6 +16,7 @@ import * as ServerConfig from "../../config.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { sub2ApiHome } from "../sub2ApiHome.ts";
 import { probeSub2Api, validSub2ApiInput } from "../sub2Api.ts";
+import { startSub2ApiChatBridge } from "./sub2ApiChatBridge.ts";
 
 export function sub2ApiLaunchArgs(url: string) {
   const definition = `model_providers.sub2api={name="Sub2API",base_url=${JSON.stringify(url + "/v1")},wire_api="responses",requires_openai_auth=false,supports_websockets=false,env_key="SUB2API_API_KEY"}`;
@@ -62,6 +63,26 @@ export const prepareSub2Api = Effect.fn("Sub2Api.prepare")(function* <
       ),
     );
   const codex = driver === "codex";
+  const useChatBridge =
+    codex && input.enabled && "sub2apiWireApi" in config && config.sub2apiWireApi === "chat";
+  const chatBridge = useChatBridge
+    ? yield* startSub2ApiChatBridge({
+        upstreamUrl: relay.url,
+        apiKey: relay.apiKey,
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderDriverError({
+              driver,
+              instanceId,
+              detail: "Could not start the Sub2API Chat Completions bridge.",
+              cause,
+            }),
+        ),
+      )
+    : undefined;
+  const codexBaseUrl = chatBridge ? chatBridge.baseUrl : relay.url;
+  const codexApiKey = chatBridge ? chatBridge.localToken : relay.apiKey;
   const variables: Record<string, string> = codex
     ? {
         CODEX_HOME: homePath,
@@ -69,7 +90,7 @@ export const prepareSub2Api = Effect.fn("Sub2Api.prepare")(function* <
         OPENAI_BASE_URL: "",
         OPENAI_API_KEY: "",
         CODEX_API_KEY: "",
-        SUB2API_API_KEY: relay.apiKey,
+        SUB2API_API_KEY: codexApiKey,
       }
     : {
         CLAUDE_CONFIG_DIR: homePath,
@@ -84,7 +105,7 @@ export const prepareSub2Api = Effect.fn("Sub2Api.prepare")(function* <
   const runtime = {
     ...config,
     homePath,
-    launchArgs: codex ? sub2ApiLaunchArgs(relay.url) : "",
+    launchArgs: codex ? sub2ApiLaunchArgs(codexBaseUrl) : "",
     ...(codex ? { shadowHomePath: "", setupMode: "existing" as const } : {}),
   };
   const { sub2apiKey: _secret, ...sanitized } = runtime;
@@ -95,7 +116,7 @@ export const prepareSub2Api = Effect.fn("Sub2Api.prepare")(function* <
       ...Object.entries(variables).map(([name, value]) => ({
         name,
         value,
-        sensitive: value === relay.apiKey,
+        sensitive: value === relay.apiKey || value === codexApiKey,
       })),
     ],
     relay,

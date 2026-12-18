@@ -32,6 +32,7 @@ import {
   type SecretReference,
   type ServerProvider,
   type ServerProviderModel,
+  type Sub2ApiWireApi,
 } from "@t3tools/contracts";
 
 import {
@@ -48,6 +49,7 @@ import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { SecretSourceInput, type SecretSource } from "./SecretSourceInput";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
@@ -871,6 +873,8 @@ export function ProviderInstanceCard({
   const gt = useGT();
   const m = useMessages();
   const relayUrl = readConfigString(instance.config, "sub2apiUrl");
+  const relayWireApi: Sub2ApiWireApi =
+    readConfigString(instance.config, "sub2apiWireApi") === "chat" ? "chat" : "responses";
   const [editingRelay, setEditingRelay] = useState(false);
   const enabled = projectOverride?.effectiveEnabled ?? resolveProviderInstanceEnabled(instance);
   const effectiveProvider = liveProvider && { ...liveProvider, enabled };
@@ -1486,6 +1490,38 @@ export function ProviderInstanceCard({
             }
           />
         ) : null}
+        {relayUrl && instance.driver === "codex" ? (
+          <SettingsRow
+            title={gt`API protocol`}
+            description={gt`Use Chat Completions for third-party or open-source models that reject the Responses API.`}
+            control={
+              <Select
+                value={relayWireApi}
+                disabled={readOnly || instanceLocks?.configKeys.has("sub2apiUrl")}
+                onValueChange={(value) => {
+                  if (value !== "responses" && value !== "chat") return;
+                  void onUpdate({
+                    ...instance,
+                    config: {
+                      ...(typeof instance.config === "object" ? instance.config : {}),
+                      sub2apiWireApi: value,
+                    },
+                  });
+                }}
+              >
+                <SelectTrigger className="w-44" aria-label={gt`API protocol`}>
+                  <SelectValue>
+                    {relayWireApi === "chat" ? gt`Chat Completions` : gt`Responses API`}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  <SelectItem value="responses">{gt`Responses API`}</SelectItem>
+                  <SelectItem value="chat">{gt`Chat Completions`}</SelectItem>
+                </SelectPopup>
+              </Select>
+            }
+          />
+        ) : null}
         {editingRelay && relayUrl && environmentId ? (
           <Sub2ApiDialog
             key={`${environmentId}:${instanceId}`}
@@ -1494,6 +1530,7 @@ export function ProviderInstanceCard({
             name={displayName}
             initialUrl={relayUrl}
             initialModel={readConfigString(instance.config, "sub2apiModel")}
+            initialWireApi={relayWireApi}
             onClose={() => setEditingRelay(false)}
             onSave={(name, config) =>
               onUpdate({

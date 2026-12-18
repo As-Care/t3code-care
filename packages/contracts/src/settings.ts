@@ -775,9 +775,15 @@ const sub2ApiFields = {
   ),
 };
 
+export const Sub2ApiWireApi = Schema.Literals(["responses", "chat"]);
+export type Sub2ApiWireApi = typeof Sub2ApiWireApi.Type;
+
 export const CodexSettings = makeProviderSettingsSchema(
   {
     ...sub2ApiFields,
+    sub2apiWireApi: Schema.optionalKey(Sub2ApiWireApi).pipe(
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
     setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),

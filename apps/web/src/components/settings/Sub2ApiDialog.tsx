@@ -4,6 +4,7 @@ import {
   type EnvironmentId,
   type ProviderDriverKind,
   type Sub2ApiProbeResult,
+  type Sub2ApiWireApi,
 } from "@t3tools/contracts";
 import { sub2ApiSummary } from "@t3tools/shared/usageLimitsCopy";
 import { T, useGT, useMessages } from "gt-react";
@@ -22,6 +23,7 @@ export function Sub2ApiDialog(props: {
   readonly driver: ProviderDriverKind;
   readonly initialUrl?: string;
   readonly initialModel?: string | null;
+  readonly initialWireApi?: Sub2ApiWireApi | undefined;
   readonly name: string;
   readonly onBack?: () => void;
   readonly onClose: () => void;
@@ -32,6 +34,7 @@ export function Sub2ApiDialog(props: {
       sub2apiAllowHttp: boolean;
       sub2apiKey: string;
       sub2apiModel: string;
+      sub2apiWireApi?: Sub2ApiWireApi;
       customModels?: readonly string[];
     },
   ) => Promise<boolean>;
@@ -45,6 +48,7 @@ export function Sub2ApiDialog(props: {
   const [address, setAddress] = useState(props.initialUrl ?? "");
   const [key, setKey] = useState("");
   const [allowHttp, setAllowHttp] = useState(false);
+  const [wireApi, setWireApi] = useState<Sub2ApiWireApi>(props.initialWireApi ?? "responses");
   const [model, setModel] = useState("");
   const [result, setResult] = useState<Sub2ApiProbeResult>();
   const [busy, setBusy] = useState<"test" | "save">();
@@ -89,6 +93,9 @@ export function Sub2ApiDialog(props: {
       sub2apiAllowHttp: http && allowHttp,
       sub2apiKey: apiKey,
       sub2apiModel: model.trim(),
+      ...(props.driver === "codex" && (wireApi === "chat" || props.initialWireApi === "chat")
+        ? { sub2apiWireApi: wireApi }
+        : {}),
       ...(!result.models.length ? { customModels: [model.trim()] } : {}),
     });
     setBusy(undefined);
@@ -166,6 +173,42 @@ export function Sub2ApiDialog(props: {
                 }}
               />
             </label>
+            {props.driver === "codex" ? (
+              <div className="grid gap-1.5">
+                <span className="text-sm">
+                  <T>API protocol</T>
+                </span>
+                <Select
+                  value={wireApi}
+                  onValueChange={(value) => {
+                    if (value === "responses" || value === "chat") setWireApi(value);
+                  }}
+                  disabled={!!busy}
+                >
+                  <SelectTrigger aria-label={gt`API protocol`}>
+                    <SelectValue>
+                      {wireApi === "chat"
+                        ? gt`Chat Completions (/v1/chat/completions)`
+                        : gt`Responses API (/v1/responses)`}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup alignItemWithTrigger={false}>
+                    <SelectItem value="responses">{gt`Responses API (/v1/responses)`}</SelectItem>
+                    <SelectItem value="chat">
+                      {gt`Chat Completions (/v1/chat/completions)`}
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
+                {wireApi === "chat" ? (
+                  <p className="text-xs text-muted-foreground">
+                    <T>
+                      Use Chat Completions for third-party or open-source models that reject the
+                      Responses API.
+                    </T>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             {tested ? (
               <div className="grid min-w-0 gap-2">
                 <span className="text-xs text-muted-foreground" role="status">
