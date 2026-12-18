@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { msg } from "gt-react";
 import {
   backgroundCompactionDescription,
@@ -7,6 +8,7 @@ import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
 import {
   AgentFeedbackMode,
+  DEFAULT_SERVER_SETTINGS,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts";
@@ -15,6 +17,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -51,6 +54,7 @@ export function LabsSettingsPanel() {
         <WorkflowSkippedRunsRow />
         <BackgroundCompactionRow />
         <McpGatewayRow />
+        <SeepLabRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
@@ -343,6 +347,88 @@ function McpGatewayRow() {
         />
       }
     />
+  );
+}
+
+function SeepLabRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const { targets } = useSettingsScope();
+  const scopeKey = targets.map((target) => `${target.environmentId}:${target.projectId}`).join(",");
+  const repoPathMixed = useScopedSettingsMixed(["seepLabRepoPath"]);
+  const repoPathEdited = useRef(false);
+  const gt = useGT();
+  const commitRepoPath = (rawValue: string) => {
+    const value = rawValue.trim();
+    if (repoPathEdited.current && (repoPathMixed || value !== settings.seepLabRepoPath)) {
+      updateSettings({ seepLabRepoPath: value });
+    }
+    repoPathEdited.current = false;
+  };
+  return (
+    <>
+      <SettingsRow
+        serverScoped
+        {...searchableSetting("seep-lab-mode")}
+        settingKeys={["seepLabEnabled"]}
+        description={gt`Enable thread-scoped Lab mode across all providers. Send lab: or toggle Lab in the composer to inject Tool/prompts/SYSTEM.md from your local Seep Reverse Lab checkout; send exit lab or start a new thread to turn it off.`}
+        control={
+          <ScopedSwitch
+            settingKeys={["seepLabEnabled"]}
+            checked={settings.seepLabEnabled}
+            onCheckedChange={(checked) => updateSettings({ seepLabEnabled: Boolean(checked) })}
+            aria-label={gt`Seep Lab mode`}
+          />
+        }
+      />
+      {settings.seepLabEnabled ? (
+        <SettingsRow
+          serverScoped
+          settingKeys={["seepLabRepoPath"]}
+          title={gt`Seep repository path`}
+          description={gt`Local path to your Seep Reverse Lab checkout (or directly to a SYSTEM.md file). Supports ~ expansion on the host environment.`}
+          resetAction={
+            repoPathMixed ||
+            settings.seepLabRepoPath !== DEFAULT_SERVER_SETTINGS.seepLabRepoPath ? (
+              <SettingResetButton
+                ariaLabel={gt`Clear Seep repository path`}
+                onClick={() =>
+                  updateSettings({ seepLabRepoPath: DEFAULT_SERVER_SETTINGS.seepLabRepoPath })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-80">
+              <Input
+                key={`${scopeKey}:${repoPathMixed}:${settings.seepLabRepoPath}`}
+                size="sm"
+                aria-label={gt`Seep repository path`}
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder={
+                  repoPathMixed
+                    ? gt({ context: "values differ across targets" })`Mixed`
+                    : "~/code/githubFile/Seep-Reverse-Lab"
+                }
+                defaultValue={repoPathMixed ? "" : settings.seepLabRepoPath}
+                onChange={() => {
+                  repoPathEdited.current = true;
+                }}
+                onBlur={(event) => commitRepoPath(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    commitRepoPath(event.currentTarget.value);
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            </div>
+          }
+        />
+      ) : null}
+    </>
   );
 }
 

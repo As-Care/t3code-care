@@ -652,6 +652,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta mcp server gateway sign in oauth token claude codex connector proxy")],
   },
   {
+    id: "seep-lab-mode",
+    title: msg("Seep Lab mode"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("seep reverse lab prompt system.md security audit gate thread")],
+  },
+  {
     id: "simlock-hosts",
     title: msg("Simlock device hosts (alpha)"),
     to: "/settings/labs",

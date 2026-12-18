@@ -345,6 +345,7 @@ import {
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { ComposerContextBottomBar, ComposerContextPrismPill } from "./ComposerContextPrismPill";
 import { ComposerExecutionModeMenu } from "./ComposerExecutionModeMenu";
+import { ComposerSeepLabToggle } from "./ComposerSeepLabToggle";
 import { useComposerProviderModel } from "./useComposerProviderModel";
 import { useComposerImageGroups } from "./useComposerImageGroups";
 import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStash";
@@ -4940,7 +4941,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   </div>
                 ) : null}
                 {!showProviderUnavailable ? (
-                  <div className="me-2 shrink-0 @max-[23rem]/composer-footer:me-0.5">
+                  <div className="me-2 flex shrink-0 items-center gap-1 @max-[23rem]/composer-footer:me-0.5">
                     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
                       <ComposerExecutionModeMenu
                         runtimeMode={compatibleRuntimeMode}
@@ -4949,6 +4950,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         onRuntimeModeChange={handleRuntimeModeChange}
                       />
                     </RuntimeModeLimitsTargetContext>
+                    <ComposerSeepLabToggle
+                      environmentId={environmentId}
+                      threadId={activeThreadId}
+                      runSyncKey={`${activeThreadRuns.length}:${activeThread?.runtime?.activeRunId ?? ""}`}
+                      prompt={prompt}
+                      disabled={providerCatalogPending || isSendBusy}
+                      onPromptEdit={editPromptFromTraitsStable}
+                    />
                   </div>
                 ) : null}
                 <div

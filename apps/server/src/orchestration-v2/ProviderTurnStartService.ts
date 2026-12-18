@@ -103,6 +103,7 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
+import * as SeepLabGate from "./SeepLabGate.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
@@ -486,6 +487,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const seepLabGate = Option.getOrUndefined(yield* Effect.serviceOption(SeepLabGate.SeepLabGate));
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -3050,7 +3052,22 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const seepLabTurn =
+            seepLabGate === undefined
+              ? undefined
+              : yield* seepLabGate.prepareTurnContext({
+                  threadId: projection.thread.id,
+                  providerThreadId: targetThread.id,
+                  userText: providerMessage.text,
+                  isSlashCommand: slashCommand,
+                  compact,
+                });
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            seepLabTurn?.context ?? "",
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -3115,6 +3132,7 @@ export const layer: Layer.Layer<
               yield* Effect.forEach(
                 [
                   delivery.delivered,
+                  ...(seepLabTurn === undefined ? [] : [seepLabTurn.markDelivered]),
                   ...(sideChatContext === "" ||
                   sideChatHandoff === undefined ||
                   nativeThreadId == null
@@ -3276,9 +3294,16 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const seepLabNeedsDelivery =
+        seepLabGate !== undefined &&
+        (yield* serverSettings.getSettings.pipe(
+          Effect.map((current) => current.seepLabEnabled),
+          Effect.orElseSucceed(() => false),
+        ));
+      const deliverySession =
+        carriesPendingContext || seepLabNeedsDelivery
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

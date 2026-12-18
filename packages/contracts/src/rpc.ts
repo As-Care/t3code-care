@@ -706,6 +706,8 @@ export const WS_METHODS = {
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
+  seepLabGetThreadState: "seepLab.getThreadState",
+  seepLabSetThreadState: "seepLab.setThreadState",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
@@ -2665,9 +2667,39 @@ const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
 
+export const SeepLabGetThreadStateInput = Schema.Struct({
+  threadId: ThreadId,
+});
+export type SeepLabGetThreadStateInput = typeof SeepLabGetThreadStateInput.Type;
+
+export const SeepLabSetThreadStateInput = Schema.Struct({
+  threadId: ThreadId,
+  active: Schema.Boolean,
+});
+export type SeepLabSetThreadStateInput = typeof SeepLabSetThreadStateInput.Type;
+
+export const SeepLabThreadState = Schema.Struct({
+  enabled: Schema.Boolean,
+  configured: Schema.Boolean,
+  active: Schema.Boolean,
+});
+export type SeepLabThreadState = typeof SeepLabThreadState.Type;
+
 const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerRequest, {
   payload: AgentFeedbackAnswerInput,
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsSeepLabGetThreadStateRpc = Rpc.make(WS_METHODS.seepLabGetThreadState, {
+  payload: SeepLabGetThreadStateInput,
+  success: SeepLabThreadState,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSeepLabSetThreadStateRpc = Rpc.make(WS_METHODS.seepLabSetThreadState, {
+  payload: SeepLabSetThreadStateInput,
+  success: SeepLabThreadState,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
@@ -2829,6 +2861,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
   WsAgentFeedbackAnswerRequestRpc,
+  WsSeepLabGetThreadStateRpc,
+  WsSeepLabSetThreadStateRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
