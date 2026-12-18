@@ -11863,6 +11863,14 @@
       "v": "v"
     }
   ],
+  "96012155fb61b0b1": [
+    "Przenieś do ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "82a58f1f139cfed8": "Przeciągnij na inny projekt, aby przenieść",
   "6cfcdea92cfd773f": "Kontrola wersji",
   "913eaa8bec3d6292": "Aby podnieść blok, naciśnij Spację lub Enter. Przesuwaj go strzałkami, upuść Spacją lub Enterem, a anuluj Escape.",
   "aef65e1ba59f67a4": ["Podniesiono: ", ["item"], "."],
@@ -23691,6 +23699,7 @@
   "47b0ec14afc8d78e": ", niepowodzenie",
   "d65c42826207b5ea": ", gotowe",
   "ed6d7d499e49f776": ", pracuje",
+  "175b3acf45121de0": "Upuść tutaj",
   "73618c786558d9b7": "Project name copied",
   "cab8a5acac5305ca": "Failed to reveal project folder",
   "f2c91a4dae0b649b": [

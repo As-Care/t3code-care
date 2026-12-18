@@ -40,14 +40,31 @@ export interface ThreadContextDragGhost {
   readonly y: number;
   readonly title: string;
   readonly count: number;
+  readonly targetProjectName?: string | undefined;
+  readonly hint?: "move-to-project" | undefined;
 }
 
 let ghost: ThreadContextDragGhost | null = null;
+let previousBodyCursor: string | null = null;
 const listeners = new Set<() => void>();
+
+function syncDragCursor(active: boolean) {
+  if (typeof document === "undefined" || !document.body) return;
+  if (active) {
+    if (previousBodyCursor === null) {
+      previousBodyCursor = document.body.style.cursor;
+      document.body.style.cursor = "grabbing";
+    }
+  } else if (previousBodyCursor !== null) {
+    document.body.style.cursor = previousBodyCursor;
+    previousBodyCursor = null;
+  }
+}
 
 function setGhost(next: ThreadContextDragGhost | null) {
   if (ghost === next) return;
   ghost = next;
+  syncDragCursor(next !== null);
   for (const listener of listeners) listener();
 }
 
@@ -74,7 +91,12 @@ function findDropTarget(point: { x: number; y: number }): HTMLElement | null {
 
 export function moveThreadContextDrag(
   point: { x: number; y: number },
-  label: { title: string; count: number },
+  label: {
+    title: string;
+    count: number;
+    targetProjectName?: string | undefined;
+    hint?: "move-to-project" | undefined;
+  },
 ) {
   const target = findDropTarget(point);
   if (target !== overTarget) {

@@ -549,7 +549,9 @@ function SnoozeMenuButton(props: {
 type SortableThreadRowBag = Pick<
   ReturnType<typeof useSortable>,
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
->;
+> & {
+  readonly isContextDragging?: boolean;
+};
 
 export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
@@ -615,6 +617,7 @@ export function SortableThreadRow(
     transform: contextDrag || (transform?.y === 0 && transform.scaleY === 1) ? null : transform,
     transition: contextDrag && isDragging ? "transform 150ms ease-out" : transition,
     isDragging: isDragging && !contextDrag,
+    isContextDragging: isDragging && contextDrag,
   };
   // The sidebar arranges rows from quiet shells, which hold still while a
   // thread streams; reading the live shell here re-renders only this row.
@@ -1798,6 +1801,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           "list-none",
           !outline && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
+          sortable?.isContextDragging && "opacity-40",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
           (props.dragInGroup ?? outline) && "ps-5",
@@ -1824,7 +1828,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
-          disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+          disabled={
+            isRenaming ||
+            snoozeMenuOpen ||
+            sortable?.isDragging ||
+            sortable?.isContextDragging ||
+            props.preview
+          }
           render={
             <div
               ref={rowRef}
@@ -2107,13 +2117,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
+        sortable?.isContextDragging && "opacity-40",
         props.dragInGroup && "ps-5",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
       <ThreadHoverCardTrigger
         card={detailsTooltip}
-        disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+        disabled={
+          isRenaming ||
+          snoozeMenuOpen ||
+          sortable?.isDragging ||
+          sortable?.isContextDragging ||
+          props.preview
+        }
         render={
           <div
             ref={rowRef}

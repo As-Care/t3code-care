@@ -10874,6 +10874,14 @@
       "v": "v"
     }
   ],
+  "96012155fb61b0b1": [
+    "Mover a ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "82a58f1f139cfed8": "Arrastra a otro proyecto para mover",
   "6cfcdea92cfd773f": "Control de versiones",
   "913eaa8bec3d6292": "Para tomar un bloque, pulsa Espacio o Intro. Muévelo con las flechas, suéltalo con Espacio o Intro y cancela con Escape.",
   "aef65e1ba59f67a4": [["item"], " seleccionado."],
@@ -22114,6 +22122,7 @@
   "47b0ec14afc8d78e": ", con errores",
   "d65c42826207b5ea": ", terminado",
   "ed6d7d499e49f776": ", en curso",
+  "175b3acf45121de0": "Soltar aquí",
   "73618c786558d9b7": "Project name copied",
   "cab8a5acac5305ca": "Failed to reveal project folder",
   "f2c91a4dae0b649b": [

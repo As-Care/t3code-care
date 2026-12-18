@@ -47,6 +47,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   isFirst?: boolean;
   navigationParent?: string;
+  dropCandidate?: boolean;
   projectActions: ReturnType<typeof useProjectPin>;
   moving: boolean;
   onDragPress:
@@ -120,7 +121,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full select-none data-project-moving:opacity-35 cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        className={cn(
+          "flex h-8 w-full select-none data-project-moving:opacity-35 cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none transition-[background-color,box-shadow] duration-100 hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-primary/14 data-thread-move-over:ring-2 data-thread-move-over:ring-inset data-thread-move-over:ring-primary data-thread-move-over:text-foreground",
+          props.dropCandidate && "bg-primary/5 ring-1 ring-inset ring-primary/35",
+        )}
       >
         <ProjectFavicon
           defer
@@ -133,6 +137,12 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           dir={textDirection(group.displayName)}
         >
           {group.displayName}
+        </span>
+        <span
+          aria-hidden
+          className="hidden shrink-0 items-center rounded-sm bg-primary/15 px-1.5 py-0.5 text-3xs font-medium text-primary [[data-thread-move-over]>&]:inline-flex"
+        >
+          <T>Drop here</T>
         </span>
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>

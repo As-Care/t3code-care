@@ -10246,6 +10246,14 @@
       "v": "v"
     }
   ],
+  "96012155fb61b0b1": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "(으)로 이동"
+  ],
+  "82a58f1f139cfed8": "다른 프로젝트로 드래그하여 이동",
   "6cfcdea92cfd773f": "버전 관리",
   "913eaa8bec3d6292": "블록을 집으려면 Space 또는 Enter를 누르세요. 화살표 키로 옮기고, Space 또는 Enter로 놓고, Escape로 취소합니다.",
   "aef65e1ba59f67a4": [["item"], "을(를) 집었습니다."],
@@ -21030,6 +21038,7 @@
   "47b0ec14afc8d78e": ", 실패",
   "d65c42826207b5ea": ", 완료",
   "ed6d7d499e49f776": ", 작업 중",
+  "175b3acf45121de0": "여기에 놓기",
   "73618c786558d9b7": "Project name copied",
   "cab8a5acac5305ca": "Failed to reveal project folder",
   "f2c91a4dae0b649b": [

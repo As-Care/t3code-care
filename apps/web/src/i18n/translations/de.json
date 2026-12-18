@@ -10976,6 +10976,14 @@
       "v": "v"
     }
   ],
+  "96012155fb61b0b1": [
+    "Verschieben nach ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "82a58f1f139cfed8": "Zum Verschieben auf ein anderes Projekt ziehen",
   "6cfcdea92cfd773f": "Versionskontrolle",
   "913eaa8bec3d6292": "Drücke Leertaste oder Eingabe, um einen Block aufzunehmen. Verschiebe ihn mit den Pfeiltasten, lege ihn mit Leertaste oder Eingabe ab und brich mit Escape ab.",
   "aef65e1ba59f67a4": [["item"], " aufgenommen."],
@@ -22198,6 +22206,7 @@
   "47b0ec14afc8d78e": ", fehlgeschlagen",
   "d65c42826207b5ea": ", fertig",
   "ed6d7d499e49f776": ", arbeitet",
+  "175b3acf45121de0": "Hier ablegen",
   "73618c786558d9b7": "Project name copied",
   "cab8a5acac5305ca": "Failed to reveal project folder",
   "f2c91a4dae0b649b": [

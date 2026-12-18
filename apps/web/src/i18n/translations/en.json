@@ -10710,6 +10710,14 @@
       "v": "v"
     }
   ],
+  "96012155fb61b0b1": [
+    "Move to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "82a58f1f139cfed8": "Drag onto another project to move",
   "6cfcdea92cfd773f": "Version Control",
   "913eaa8bec3d6292": "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
   "aef65e1ba59f67a4": ["Picked up ", ["item"], "."],
@@ -21852,6 +21860,7 @@
   "47b0ec14afc8d78e": ", failed",
   "d65c42826207b5ea": ", done",
   "ed6d7d499e49f776": ", working",
+  "175b3acf45121de0": "Drop here",
   "73618c786558d9b7": "Project name copied",
   "cab8a5acac5305ca": "Failed to reveal project folder",
   "f2c91a4dae0b649b": [

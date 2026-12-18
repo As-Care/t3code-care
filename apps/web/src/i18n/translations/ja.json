@@ -10359,6 +10359,14 @@
       "v": "v"
     }
   ],
+  "96012155fb61b0b1": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " に移動"
+  ],
+  "82a58f1f139cfed8": "別のプロジェクトへドラッグして移動",
   "6cfcdea92cfd773f": "バージョン管理",
   "913eaa8bec3d6292": "ブロックを持ち上げるには Space または Enter を押します。矢印キーで移動し、Space または Enter で置き、Escape でキャンセルします。",
   "aef65e1ba59f67a4": [["item"], " を持ち上げました。"],
@@ -21191,6 +21199,7 @@
   "47b0ec14afc8d78e": "、失敗",
   "d65c42826207b5ea": "、完了",
   "ed6d7d499e49f776": "、作業中",
+  "175b3acf45121de0": "ここにドロップ",
   "73618c786558d9b7": "Project name copied",
   "cab8a5acac5305ca": "Failed to reveal project folder",
   "f2c91a4dae0b649b": [

@@ -10947,6 +10947,14 @@
       "v": "v"
     }
   ],
+  "96012155fb61b0b1": [
+    "Déplacer vers ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "82a58f1f139cfed8": "Faites glisser sur un autre projet pour déplacer",
   "6cfcdea92cfd773f": "Gestion de versions",
   "913eaa8bec3d6292": "Pour saisir un bloc, appuie sur Espace ou Entrée. Déplace-le avec les flèches, dépose-le avec Espace ou Entrée, et annule avec Échap.",
   "aef65e1ba59f67a4": [["item"], " saisi."],
@@ -22230,6 +22238,7 @@
   "47b0ec14afc8d78e": ", en échec",
   "d65c42826207b5ea": ", terminé",
   "ed6d7d499e49f776": ", en cours",
+  "175b3acf45121de0": "Déposer ici",
   "73618c786558d9b7": "Project name copied",
   "cab8a5acac5305ca": "Failed to reveal project folder",
   "f2c91a4dae0b649b": [

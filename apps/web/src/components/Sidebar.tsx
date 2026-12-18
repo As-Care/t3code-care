@@ -2059,18 +2059,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) {
       return null;
     }
-    const row = document
-      .elementFromPoint(point.x, point.y)
-      ?.closest<HTMLElement>("[data-project-folder]");
+    const hitEl = document.elementFromPoint(point.x, point.y);
+    let row = hitEl?.closest<HTMLElement>("[data-project-folder]") ?? null;
+    if (!row) {
+      const parentFolderAttr = hitEl?.closest<HTMLElement>('[data-sidebar-parent^="folder:"]')
+        ?.dataset.sidebarParent;
+      if (parentFolderAttr) {
+        const folderKey = parentFolderAttr.slice("folder:".length);
+        row =
+          threadListRef.current?.querySelector<HTMLElement>(
+            `[data-project-folder="${CSS.escape(folderKey)}"]`,
+          ) ?? null;
+      }
+    }
     const group = row
       ? projectGroupsRef.current.find((group) => group.projectKey === row.dataset.projectFolder)
       : undefined;
     const members = group?.memberProjects.filter(
       (member) => member.environmentId === thread.environmentId,
     );
-    if (!row || !members || members.some((member) => member.id === thread.projectId)) return null;
+    if (!row || !group || !members || members.some((member) => member.id === thread.projectId)) {
+      return null;
+    }
     const project = members.find((member) => !member.archivedAt && !member.isScratch);
-    return project ? { row, thread, projectId: project.id } : null;
+    return project ? { row, group, thread, projectId: project.id } : null;
   };
   const showFolderMoveTarget = (row: HTMLElement | null) => {
     if (folderMoveRowRef.current === row) return;
@@ -2106,15 +2118,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         scroll.outside = false;
         scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
       }
-      if (folderMove === null) {
-        endThreadContextDrag();
-        return false;
+      if (folderMove !== null) {
+        moveThreadContextDragGhost(point, {
+          title: folderMove.thread.title.trim() || gt`Thread`,
+          count: 1,
+          targetProjectName: folderMove.group.displayName,
+        });
+        return true;
       }
-      moveThreadContextDragGhost(point, {
-        title: folderMove.thread.title.trim() || gt`Thread`,
-        count: 1,
-      });
-      return true;
+      if (hasProjectFoldersRef.current) {
+        const threads = contextDragThreads();
+        const dragKey = contextDragKeyRef.current ?? "";
+        const draggedThread = threadByKeyRef.current.get(dragKey);
+        const canMoveToAnotherProject =
+          draggedThread !== undefined &&
+          threads.length === 1 &&
+          canMoveThreadWorkspace(draggedThread) &&
+          threadRuntimeCanArchive(draggedThread.runtime);
+        const threadRef = parseScopedThreadKey(dragKey);
+        const title =
+          groupDragThreads(dragKey)[0]?.group?.name ||
+          (threadRef && readThreadShell(threadRef)?.title.trim()) ||
+          gt`Thread`;
+        moveThreadContextDragGhost(point, {
+          title,
+          count: Math.max(1, threads.length),
+          ...(canMoveToAnotherProject ? { hint: "move-to-project" as const } : {}),
+        });
+        return true;
+      }
+      endThreadContextDrag();
+      return false;
     }
     restoreDragScroll();
     const threads = contextDragThreads();
@@ -2153,9 +2187,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     commitReleasePosition: true,
   };
   const dndSensors = useSensors(useSensor(SidebarPointerSensor, pointerSensorOptions));
+  const hasProjectFoldersRef = useRef(projectFolders !== null);
   const sectionByThreadKeyRef = useRef(sectionByThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
   useLayoutEffect(() => {
+    hasProjectFoldersRef.current = projectFolders !== null;
     projectGroupsRef.current = projectGroups;
     orderedThreadKeysRef.current = orderedThreadKeys;
     threadByKeyRef.current = threadByKey;
@@ -4088,15 +4124,48 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                         }
                         if (projectsShelfExpanded) {
+                          const draggedMovableThread =
+                            dragState !== null && !dragState.contextDrag
+                              ? (() => {
+                                  const candidate = threadByKey.get(dragState.activeKey);
+                                  if (
+                                    !candidate ||
+                                    !canMoveThreadWorkspace(candidate) ||
+                                    !threadRuntimeCanArchive(candidate.runtime)
+                                  ) {
+                                    return null;
+                                  }
+                                  const selected =
+                                    useThreadSelectionStore.getState().selectedThreadKeys;
+                                  if (selected.has(dragState.activeKey) && selected.size > 1) {
+                                    return null;
+                                  }
+                                  return candidate;
+                                })()
+                              : null;
                           for (const [folderIndex, folder] of projectFolders.entries()) {
                             const folderRow = sidebarFolderRowId(folder.group.projectKey);
                             const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
+                            const dropCandidate =
+                              draggedMovableThread !== null &&
+                              !folder.group.memberProjects.some(
+                                (member) =>
+                                  member.environmentId === draggedMovableThread.environmentId &&
+                                  member.id === draggedMovableThread.projectId,
+                              ) &&
+                              folder.group.memberProjects.some(
+                                (member) =>
+                                  member.environmentId === draggedMovableThread.environmentId &&
+                                  !member.archivedAt &&
+                                  !member.isScratch,
+                              );
                             items.push(
                               <SidebarProjectFolderHeader
                                 key={`project-folder:${folder.group.projectKey}`}
                                 group={folder.group}
                                 isFirst={folderIndex === 0}
                                 navigationParent="shelf:projects"
+                                dropCandidate={dropCandidate}
                                 collapsed={folder.collapsed}
                                 hiddenThreads={folder.hiddenThreads}
                                 moving={movingProject === folder.group.projectKey}
