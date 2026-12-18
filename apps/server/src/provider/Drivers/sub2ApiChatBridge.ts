@@ -32,6 +32,7 @@ interface ChatMessage {
 export interface TranslatedChatRequest {
   readonly chatBody: JsonRecord;
   readonly customToolNames: ReadonlySet<string>;
+  readonly knownToolNames: ReadonlySet<string>;
   readonly stream: boolean;
   readonly model: string;
 }
@@ -259,6 +260,7 @@ export function responsesRequestToChatRequest(body: JsonRecord): TranslatedChatR
   }
 
   const customToolNames = new Set<string>();
+  const knownToolNames = new Set<string>();
   const tools: Array<JsonRecord> = [];
   if (Array.isArray(body.tools)) {
     for (const rawTool of body.tools) {
@@ -268,6 +270,7 @@ export function responsesRequestToChatRequest(body: JsonRecord): TranslatedChatR
         const fn = isRecord(rawTool.function) ? rawTool.function : rawTool;
         const name = asString(fn.name);
         if (!name) continue;
+        knownToolNames.add(name);
         tools.push({
           type: "function",
           function: {
@@ -281,6 +284,7 @@ export function responsesRequestToChatRequest(body: JsonRecord): TranslatedChatR
       } else if (toolType === "custom") {
         const name = asString(rawTool.name);
         if (!name) continue;
+        knownToolNames.add(name);
         customToolNames.add(name);
         tools.push({
           type: "function",
@@ -337,22 +341,10 @@ export function responsesRequestToChatRequest(body: JsonRecord): TranslatedChatR
     chatBody.top_p = body.top_p;
   }
 
-  return { chatBody, customToolNames, stream, model };
+  return { chatBody, customToolNames, knownToolNames, stream, model };
 }
 
-/**
- * Strips tool definitions and flattens historical tool calls/results into plain text so
- * chat-only models (such as uncensored/E2EE endpoints that reject `tools`) can still answer.
- */
-export function stripToolsFromChatRequest(chatBody: JsonRecord): JsonRecord {
-  const {
-    tools: _tools,
-    tool_choice: _toolChoice,
-    parallel_tool_calls: _parallel,
-    stream_options: _streamOptions,
-    ...rest
-  } = chatBody;
-  const rawMessages = Array.isArray(rest.messages) ? (rest.messages as ChatMessage[]) : [];
+function flattenMessagesToolHistory(rawMessages: readonly ChatMessage[]): ChatMessage[] {
   const flattened: ChatMessage[] = [];
   for (const msg of rawMessages) {
     if (msg.role === "tool") {
@@ -386,7 +378,34 @@ export function stripToolsFromChatRequest(chatBody: JsonRecord): JsonRecord {
       flattened.push({ role: msg.role, content: msg.content ?? "" });
     }
   }
-  return { ...rest, messages: flattened };
+  return flattened;
+}
+
+function hasToolHistoryMessages(chatBody: JsonRecord): boolean {
+  const rawMessages = Array.isArray(chatBody.messages) ? (chatBody.messages as ChatMessage[]) : [];
+  return rawMessages.some((msg) => msg.role === "tool" || Boolean(msg.tool_calls?.length));
+}
+
+export function flattenToolHistoryKeepTools(chatBody: JsonRecord): JsonRecord {
+  const { stream_options: _streamOptions, ...rest } = chatBody;
+  const rawMessages = Array.isArray(rest.messages) ? (rest.messages as ChatMessage[]) : [];
+  return { ...rest, messages: flattenMessagesToolHistory(rawMessages) };
+}
+
+/**
+ * Strips tool definitions and flattens historical tool calls/results into plain text so
+ * chat-only models (such as uncensored/E2EE endpoints that reject `tools`) can still answer.
+ */
+export function stripToolsFromChatRequest(chatBody: JsonRecord): JsonRecord {
+  const {
+    tools: _tools,
+    tool_choice: _toolChoice,
+    parallel_tool_calls: _parallel,
+    stream_options: _streamOptions,
+    ...rest
+  } = chatBody;
+  const rawMessages = Array.isArray(rest.messages) ? (rest.messages as ChatMessage[]) : [];
+  return { ...rest, messages: flattenMessagesToolHistory(rawMessages) };
 }
 
 function unwrapCustomToolInput(rawArguments: string): string {
@@ -450,6 +469,75 @@ interface ActiveToolCall {
   added: boolean;
 }
 
+const INLINE_OPEN_TAGS = ["<|tool_call>", "<tool_call>"] as const;
+
+function parseGemmaArgsToJson(rawArgs: string): string | null {
+  const trimmed = rawArgs.trim();
+  if (!trimmed) return "{}";
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+  } catch {
+    // Gemma 4 can also emit `<|"|>` string delimiters and unquoted object keys.
+    if (!trimmed.includes('<|"|>')) return null;
+    const withQuotes = trimmed.replace(/<\|"\|>([\s\S]*?)<\|"\|>/gu, (_m, inner: string) =>
+      JSON.stringify(inner),
+    );
+    const withQuotedKeys = withQuotes.replace(
+      /([{,]\s*)([A-Za-z_][A-Za-z0-9_-]*)(\s*:)/gu,
+      '$1"$2"$3',
+    );
+    try {
+      const parsed: unknown = JSON.parse(withQuotedKeys);
+      return typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+    } catch {
+      return null;
+    }
+  }
+}
+
+function parseInlineToolCall(
+  inner: string,
+  kind: "gemma" | "xml",
+  knownToolNames: ReadonlySet<string>,
+): { readonly name: string; readonly arguments: string } | null {
+  if (kind === "gemma") {
+    const match = /^\s*call:([A-Za-z0-9_.:-]+):([\s\S]*)$/u.exec(inner);
+    if (!match) return null;
+    const name = match[1]!.trim();
+    if (knownToolNames.size > 0 && !knownToolNames.has(name)) return null;
+    const argsJson = parseGemmaArgsToJson(match[2]!);
+    if (argsJson === null) return null;
+    return { name, arguments: argsJson };
+  }
+  const trimmed = inner.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!isRecord(parsed)) return null;
+    const name = asString(parsed.name).trim();
+    if (!name) return null;
+    if (knownToolNames.size > 0 && !knownToolNames.has(name)) return null;
+    const rawArgs = parsed.arguments;
+    const argsJson =
+      typeof rawArgs === "string" ? rawArgs : JSON.stringify(rawArgs === undefined ? {} : rawArgs);
+    return { name, arguments: argsJson };
+  } catch {
+    return null;
+  }
+}
+
+function trailingTagPrefixLength(text: string): number {
+  const maxCheck = Math.min(text.length, 11);
+  for (let len = maxCheck; len >= 1; len--) {
+    const suffix = text.slice(text.length - len);
+    if (INLINE_OPEN_TAGS.some((tag) => tag.startsWith(suffix))) {
+      return len;
+    }
+  }
+  return 0;
+}
+
 /**
  * Stateful translator from Chat Completions chunks (streaming or non-streaming) into
  * OpenAI Responses SSE events expected by Codex.
@@ -459,10 +547,13 @@ export class ChatToResponsesStreamTranslator {
   private readonly createdAt: number;
   private model: string;
   private readonly customToolNames: ReadonlySet<string>;
+  private readonly knownToolNames: ReadonlySet<string>;
   private readonly emit: (eventType: string, payload: JsonRecord) => void;
 
   private sequenceNumber = 0;
   private nextOutputIndex = 0;
+  private nextInlineToolCallIndex = 10_000;
+  private contentBuffer = "";
   private started = false;
   private finished = false;
   private completedOutputs: Array<JsonRecord> = [];
@@ -479,6 +570,7 @@ export class ChatToResponsesStreamTranslator {
   constructor(options: {
     readonly model: string;
     readonly customToolNames: ReadonlySet<string>;
+    readonly knownToolNames?: ReadonlySet<string>;
     readonly emit: (eventType: string, payload: JsonRecord) => void;
     readonly createdAt?: number;
   }) {
@@ -487,6 +579,7 @@ export class ChatToResponsesStreamTranslator {
     this.createdAt = options.createdAt ?? Math.floor(Date.now() / 1000);
     this.model = options.model;
     this.customToolNames = options.customToolNames;
+    this.knownToolNames = options.knownToolNames ?? new Set();
     this.emit = options.emit;
   }
 
@@ -593,11 +686,11 @@ export class ChatToResponsesStreamTranslator {
     });
   }
 
-  private appendText(delta: string) {
+  private appendRawText(delta: string) {
     if (!delta) return;
     this.ensureStarted();
     this.closeReasoning();
-    if (!this.message) {
+    if (!this.message || this.message.closed) {
       const itemId = `msg_${NodeCrypto.randomBytes(10).toString("hex")}`;
       const outputIndex = this.nextOutputIndex++;
       this.message = { itemId, outputIndex, text: "", closed: false };
@@ -625,6 +718,90 @@ export class ChatToResponsesStreamTranslator {
       content_index: 0,
       delta,
     });
+  }
+
+  private drainContentBuffer(flushAll: boolean) {
+    while (this.contentBuffer.length > 0) {
+      const gemmaIdx = this.contentBuffer.indexOf("<|tool_call>");
+      const xmlIdx = this.contentBuffer.indexOf("<tool_call>");
+      let openIdx = -1;
+      let kind: "gemma" | "xml" = "gemma";
+      let openTag = "";
+      if (gemmaIdx >= 0 && (xmlIdx < 0 || gemmaIdx <= xmlIdx)) {
+        openIdx = gemmaIdx;
+        kind = "gemma";
+        openTag = "<|tool_call>";
+      } else if (xmlIdx >= 0) {
+        openIdx = xmlIdx;
+        kind = "xml";
+        openTag = "<tool_call>";
+      }
+
+      if (openIdx < 0) {
+        const hold = flushAll ? 0 : trailingTagPrefixLength(this.contentBuffer);
+        const safe = this.contentBuffer.slice(0, this.contentBuffer.length - hold);
+        if (safe) this.appendRawText(safe);
+        this.contentBuffer =
+          hold > 0 ? this.contentBuffer.slice(this.contentBuffer.length - hold) : "";
+        return;
+      }
+
+      if (openIdx > 0) {
+        this.appendRawText(this.contentBuffer.slice(0, openIdx));
+        this.contentBuffer = this.contentBuffer.slice(openIdx);
+      }
+
+      const afterOpen = openTag.length;
+      let closeIdx = -1;
+      let closeTag = "";
+      if (kind === "gemma") {
+        const primaryClose = this.contentBuffer.indexOf("<tool_call|>", afterOpen);
+        const altClose = this.contentBuffer.indexOf("<|/tool_call>", afterOpen);
+        if (primaryClose >= 0 && (altClose < 0 || primaryClose <= altClose)) {
+          closeIdx = primaryClose;
+          closeTag = "<tool_call|>";
+        } else if (altClose >= 0) {
+          closeIdx = altClose;
+          closeTag = "<|/tool_call>";
+        }
+      } else {
+        closeIdx = this.contentBuffer.indexOf("</tool_call>", afterOpen);
+        closeTag = "</tool_call>";
+      }
+
+      if (closeIdx < 0) {
+        if (flushAll) {
+          this.appendRawText(this.contentBuffer);
+          this.contentBuffer = "";
+        }
+        return;
+      }
+
+      const inner = this.contentBuffer.slice(afterOpen, closeIdx);
+      const rawBlock = this.contentBuffer.slice(0, closeIdx + closeTag.length);
+      this.contentBuffer = this.contentBuffer.slice(closeIdx + closeTag.length);
+
+      const parsedCall = parseInlineToolCall(inner, kind, this.knownToolNames);
+      if (parsedCall) {
+        const index = this.nextInlineToolCallIndex++;
+        this.appendToolCall(
+          {
+            index,
+            id: `call_${NodeCrypto.randomBytes(8).toString("hex")}`,
+            function: { name: parsedCall.name, arguments: parsedCall.arguments },
+          },
+          index,
+        );
+      } else {
+        this.appendRawText(rawBlock);
+      }
+    }
+  }
+
+  private appendText(delta: string) {
+    if (!delta) return;
+    this.contentBuffer += delta;
+    this.drainContentBuffer(false);
   }
 
   private appendToolCall(rawCall: JsonRecord, fallbackIndex: number) {
@@ -711,6 +888,7 @@ export class ChatToResponsesStreamTranslator {
     if (contentDelta) this.appendText(contentDelta);
 
     if (Array.isArray(delta.tool_calls)) {
+      this.drainContentBuffer(true);
       for (const [idx, rawCall] of delta.tool_calls.entries()) {
         if (isRecord(rawCall)) this.appendToolCall(rawCall, idx);
       }
@@ -729,6 +907,7 @@ export class ChatToResponsesStreamTranslator {
         ...(this.usage ? { usage: this.usage } : {}),
       };
     }
+    this.drainContentBuffer(true);
     this.finished = true;
     this.ensureStarted();
     this.closeReasoning();
@@ -941,14 +1120,29 @@ async function handleResponsesRequest(
           signal: controller.signal,
         });
       } else if (translated.chatBody.tools) {
-        // Retry once without tools so chat-only / uncensored / E2EE models that reject
-        // function calling can still answer instead of failing with request_rejected.
-        upstreamRes = await postChatCompletions({
-          upstreamBaseUrl,
-          apiKey: upstreamApiKey,
-          body: stripToolsFromChatRequest(translated.chatBody),
-          signal: controller.signal,
-        });
+        if (hasToolHistoryMessages(translated.chatBody)) {
+          // Some gateways accept `tools` on turn 1 but reject `role: "tool"` history on turn 2;
+          // flatten tool history into text while keeping `tools` before dropping tools entirely.
+          upstreamRes = await postChatCompletions({
+            upstreamBaseUrl,
+            apiKey: upstreamApiKey,
+            body: flattenToolHistoryKeepTools(translated.chatBody),
+            signal: controller.signal,
+          });
+        }
+        if (
+          (upstreamRes.status === 400 || upstreamRes.status === 422) &&
+          !controller.signal.aborted
+        ) {
+          // Retry once without tools so chat-only / uncensored / E2EE models that reject
+          // function calling can still answer instead of failing with request_rejected.
+          upstreamRes = await postChatCompletions({
+            upstreamBaseUrl,
+            apiKey: upstreamApiKey,
+            body: stripToolsFromChatRequest(translated.chatBody),
+            signal: controller.signal,
+          });
+        }
       } else {
         res.writeHead(upstreamRes.status, {
           "Content-Type":
@@ -984,6 +1178,7 @@ async function handleResponsesRequest(
       const translator = new ChatToResponsesStreamTranslator({
         model: translated.model,
         customToolNames: translated.customToolNames,
+        knownToolNames: translated.knownToolNames,
         emit: () => {},
       });
       if (isRecord(payload)) translator.pushChunk(payload);
@@ -1002,6 +1197,7 @@ async function handleResponsesRequest(
     const translator = new ChatToResponsesStreamTranslator({
       model: translated.model,
       customToolNames: translated.customToolNames,
+      knownToolNames: translated.knownToolNames,
       emit: (eventType, payload) => {
         if (!res.writableEnded) {
           res.write(`event: ${eventType}\ndata: ${JSON.stringify(payload)}\n\n`);

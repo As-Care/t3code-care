@@ -153,6 +153,57 @@ describe("sub2ApiChatBridge", () => {
     assert.equal(events[events.length - 1]?.type, "response.completed");
   });
 
+  it("parses Gemma 4 and XML inline tool calls streamed across arbitrary chunk boundaries", () => {
+    const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const translator = new ChatToResponsesStreamTranslator({
+      model: "e2ee-gemma-4-26b-a4b-uncensored-p",
+      customToolNames: new Set(["apply_patch"]),
+      knownToolNames: new Set(["shell", "apply_patch"]),
+      emit: (type, payload) => {
+        events.push({ type, payload });
+      },
+    });
+
+    const full =
+      '好的，我来读取。\n\n<|tool_call>call:shell:{"command":["cat","/tmp/a.md"]}<tool_call|>' +
+      '<|tool_call>call:apply_patch:{input:<|"|>*** Begin Patch<|"|>}<tool_call|>' +
+      '<tool_call>{"name":"shell","arguments":{"command":["ls"]}}</tool_call>' +
+      '<tool_call>{"name":"unknown_tool","arguments":{}}</tool_call>';
+
+    // Feed 3 characters at a time to exercise prefix buffering across chunk boundaries.
+    for (let i = 0; i < full.length; i += 3) {
+      translator.pushChunk({
+        choices: [{ delta: { content: full.slice(i, i + 3) } }],
+      });
+    }
+
+    const completed = translator.finish();
+    const output = completed.output as Array<Record<string, unknown>>;
+    const messages = output.filter((item) => item.type === "message");
+    const functionCalls = output.filter((item) => item.type === "function_call");
+    const customCalls = output.filter((item) => item.type === "custom_tool_call");
+
+    assert.equal(functionCalls.length, 2);
+    assert.equal(functionCalls[0]?.name, "shell");
+    assert.equal(functionCalls[0]?.arguments, '{"command":["cat","/tmp/a.md"]}');
+    assert.equal(functionCalls[1]?.name, "shell");
+    assert.equal(functionCalls[1]?.arguments, '{"command":["ls"]}');
+
+    assert.equal(customCalls.length, 1);
+    assert.equal(customCalls[0]?.name, "apply_patch");
+    assert.equal(customCalls[0]?.input, "*** Begin Patch");
+
+    // Known tool calls must not leak into message text, while unknown prose stays intact.
+    const messageText = messages
+      .flatMap((m) =>
+        (m.content as Array<Record<string, unknown>>).map((p) => String(p.text ?? "")),
+      )
+      .join("");
+    assert.include(messageText, "好的，我来读取。");
+    assert.notInclude(messageText, "<|tool_call>");
+    assert.include(messageText, "unknown_tool");
+  });
+
   it.effect("retries without tools when upstream chat endpoint rejects tool definitions", () =>
     Effect.gen(function* () {
       const seenBodies: Array<Record<string, unknown>> = [];
