@@ -1389,7 +1389,7 @@ function AccountQuotaItem(props: {
   readonly onSetManualSubscriptionExpiry: (key: string, expiresAt: string | null) => void;
   readonly onRefreshOne: (entry: QuotaAccountEntry) => void;
   readonly onUseAccount: (entry: QuotaAccountEntry) => void;
-  readonly onOpenSettings: () => void;
+  readonly onOpenSettings: (entry: QuotaAccountEntry) => void;
 }) {
   const {
     entry,
@@ -1680,7 +1680,7 @@ function AccountQuotaItem(props: {
                 size="icon-xs"
                 variant="ghost-muted"
                 aria-label={gt`Configure ${{ account: entry.displayName }}`}
-                onClick={onOpenSettings}
+                onClick={() => onOpenSettings(entry)}
               >
                 <SettingsIcon aria-hidden="true" className="size-3.5" />
               </Button>
@@ -1881,9 +1881,19 @@ function AccountsQuotaOverview(props: {
     onClose();
   };
 
-  const handleOpenProvidersSettings = () => {
+  const handleOpenProvidersSettings = (entry?: QuotaAccountEntry) => {
     onClose();
-    void navigate({ to: "/settings/providers" });
+    void navigate({
+      to: "/settings/providers",
+      ...(entry
+        ? {
+            search: {
+              environmentId: entry.environmentId,
+              instanceId: entry.provider.instanceId,
+            },
+          }
+        : {}),
+    });
   };
 
   const allEntries: QuotaAccountEntry[] = [];
@@ -2065,7 +2075,7 @@ function AccountsQuotaOverview(props: {
             <RefreshIcon size="sm" refreshing={refreshingAll} />
             <span>{refreshingAll ? <T>Refreshing…</T> : <T>Refresh all</T>}</span>
           </Button>
-          <Button size="xs" variant="default" onClick={handleOpenProvidersSettings}>
+          <Button size="xs" variant="default" onClick={() => handleOpenProvidersSettings()}>
             <PlusIcon aria-hidden="true" className="size-3.5" />
             <span>
               <T>Manage accounts</T>

@@ -26,6 +26,7 @@ import {
   getDesktopUpdateIdleTooltip,
   getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
+  isCareDesktopVersion,
   isDesktopUpdateButtonDisabled,
   isExternalDesktopUpdate,
   resolveDesktopUpdateButtonAction,
@@ -249,6 +250,7 @@ function SidebarUpdateControl() {
     Schema.String,
   );
   const isExternalUpdate = isExternalDesktopUpdate(state);
+  const isCareBuild = isExternalUpdate || isCareDesktopVersion(state?.currentVersion);
   const isDismissedExternalUpdate =
     isExternalUpdate &&
     state?.availableVersion != null &&
@@ -464,11 +466,12 @@ function SidebarUpdateControl() {
 
   const canShowIdleDesktopUpdate =
     isElectron &&
+    !isCareBuild &&
     state !== null &&
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
 
   let control: ReactNode = null;
-  if (canShowIdleDesktopUpdate || showUpdateDetails || showCheckIcon) {
+  if (canShowIdleDesktopUpdate || showUpdateDetails || (!isCareBuild && showCheckIcon)) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}

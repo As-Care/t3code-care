@@ -156,13 +156,15 @@ export const make = Effect.gen(function* () {
 
     return yield* Effect.gen(function* () {
       yield* logInfo("checking Care GitHub releases", { reason, currentVersion, repository });
-      yield* setState({
-        ...previousState,
-        status: "checking",
-        message: null,
-        errorContext: null,
-        canRetry: false,
-      });
+      if (!isBackgroundReason) {
+        yield* setState({
+          ...previousState,
+          status: "checking",
+          message: null,
+          errorContext: null,
+          canRetry: false,
+        });
+      }
 
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
       const result = yield* fetchReleases.pipe(Effect.result);
@@ -170,18 +172,16 @@ export const make = Effect.gen(function* () {
       if (result._tag === "Failure") {
         const message = sanitizeErrorMessage(result.failure);
         yield* logWarning("Care GitHub release check failed", { reason, message });
-        if (isBackgroundReason && previousState.status === "available") {
-          const restored: DesktopUpdateState = { ...previousState, checkedAt };
-          yield* setState(restored);
-          return { checked: false, state: restored };
+        if (isBackgroundReason) {
+          return { checked: false, state: previousState };
         }
         const errored: DesktopUpdateState = {
           ...previousState,
-          status: isBackgroundReason ? previousState.status : "error",
+          status: "error",
           checkedAt,
-          message: isBackgroundReason ? previousState.message : message,
-          errorContext: isBackgroundReason ? previousState.errorContext : "check",
-          canRetry: !isBackgroundReason,
+          message,
+          errorContext: "check",
+          canRetry: true,
         };
         yield* setState(errored);
         return { checked: false, state: errored };
